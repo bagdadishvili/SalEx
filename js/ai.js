@@ -13,11 +13,31 @@ const OLD_KEY = 'familyBudget.aiKey'; // v18: one Anthropic key
 export const PROVIDERS = {
   anthropic: { label: 'Claude (Anthropic)', kind: 'anthropic', base: 'https://api.anthropic.com/v1', model: 'claude-opus-5-5', keyHint: 'sk-ant-…', keyUrl: 'https://console.anthropic.com/settings/keys' },
   openai: { label: 'ChatGPT (OpenAI)', kind: 'openai', base: 'https://api.openai.com/v1', model: 'gpt-5-mini', keyHint: 'sk-…', keyUrl: 'https://platform.openai.com/api-keys' },
-  gemini: { label: 'Gemini (Google)', kind: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', keyHint: 'AIza…', keyUrl: 'https://aistudio.google.com/apikey' },
+  gemini: { label: 'Gemini (Google)', kind: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.5-flash-lite', keyHint: 'AIza… / AQ.…', keyUrl: 'https://aistudio.google.com/apikey' },
   deepseek: { label: 'DeepSeek — ძალიან იაფი', kind: 'openai', base: 'https://api.deepseek.com', model: 'deepseek-chat', keyHint: 'sk-…', keyUrl: 'https://platform.deepseek.com/api_keys' },
-  openrouter: { label: 'OpenRouter — ბევრი მოდელი ერთი გასაღებით', kind: 'openai', base: 'https://openrouter.ai/api/v1', model: 'google/gemini-2.5-flash', keyHint: 'sk-or-…', keyUrl: 'https://openrouter.ai/keys' },
+  openrouter: { label: 'OpenRouter — ბევრი მოდელი ერთი გასაღებით', kind: 'openai', base: 'https://openrouter.ai/api/v1', model: 'google/gemini-3.5-flash-lite', keyHint: 'sk-or-…', keyUrl: 'https://openrouter.ai/keys' },
   custom: { label: 'სხვა სერვისი (OpenAI-თავსებადი)', kind: 'openai', base: '', model: '', keyHint: 'API key', keyUrl: '' }
 };
+
+/** 1-tap Gemini quick presets shown on the AI page (v22). */
+export const GEMINI_QUICK_MODELS = [
+  { id: 'gemini-3.5-flash-lite', label: '⚡ 3.5 Flash-Lite', sub: 'ყველაზე სწრაფი' },
+  { id: 'gemini-3.8-flash', label: '⚡ 3.8 Flash', sub: 'ბალანსი · სწრაფი' },
+  { id: 'gemini-4-hydrogen', label: '🧠 Hydrogen', sub: 'ზუსტი · სანდო' },
+  { id: 'gemini-helium', label: '✨ Helium', sub: 'ახალი · ძლიერი' }
+];
+
+/**
+ * Gemini thinking depth control (v22):
+ * Gemini 3/4 models (Hydrogen, Helium, 3.8 Flash, 3.5 Flash-Lite) use `thinkingLevel`;
+ * without it Hydrogen/Helium default to `high` (slow & token-heavy). Gemini 2.5 uses `thinkingBudget`.
+ */
+export function geminiThinkingConfig(model, effort = 'low') {
+  const m = String(model || '').toLowerCase();
+  if (!/^gemini-/.test(m) || /^gemini-(1|2\.0)/.test(m)) return null;
+  if (/^gemini-2\.5/.test(m)) return { thinkingBudget: effort === 'medium' ? 2048 : 0 };
+  return { thinkingLevel: effort === 'medium' ? 'medium' : 'low' };
+}
 
 // ---------------- settings (this device only) ----------------
 
@@ -166,12 +186,17 @@ const openai = {
 const gemini = {
   url: (p) => `${p.base}/models/${encodeURIComponent(p.model)}:generateContent`,
   headers: (p) => ({ 'content-type': 'application/json', 'x-goog-api-key': p.key }),
-  body: (p, system, tools, messages) => ({
-    systemInstruction: { parts: [{ text: system }] },
-    contents: messages,
-    tools: [{ functionDeclarations: tools.map(t => ({ name: t.name, description: t.description, parameters: geminiSchema(t.params) })) }],
-    toolConfig: { functionCallingConfig: { mode: 'AUTO' } }
-  }),
+  body(p, system, tools, messages, o = {}) {
+    const b = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: messages,
+      tools: [{ functionDeclarations: tools.map(t => ({ name: t.name, description: t.description, parameters: geminiSchema(t.params) })) }],
+      toolConfig: { functionCallingConfig: { mode: 'AUTO' } }
+    };
+    const tc = o.thinking !== false ? geminiThinkingConfig(p.model, p.effort) : null;
+    if (tc) b.generationConfig = { thinkingConfig: tc };
+    return b;
+  },
   parse(data) {
     const cand = (data.candidates || [])[0];
     const u = data.usageMetadata || {};
@@ -212,7 +237,8 @@ function niceError(status, raw) {
   if (status === 401 || status === 403) return `API გასაღები არასწორია ან ამ მოდელზე წვდომა არ აქვს (${status})`;
   if (status === 402) return 'ანგარიშზე თანხა არ არის (402) — შეავსე ბალანსი სერვისის საიტზე';
   if (status === 404) return `მოდელი ან მისამართი ვერ მოიძებნა (404) — აირჩიე მოდელი სიიდან (📋). ${raw}`.trim();
-  if (status === 429) return 'ლიმიტი ამოიწურა ან ძალიან ბევრი მოთხოვნაა (429) — სცადე ცოტა ხანში ან შეამოწმე ბალანსი';
+  if (status === 429) return 'ამ მოდელის ლიმიტი ამოიწურა (429) — სცადე ცოტა ხანში ან 1 შეხებით გადართე სხვა მოდელზე (მაგ. 3.5 Flash-Lite)';
+  if (status === 503) return 'მოდელი დროებით გადატვირთულია (503) — სცადე რამდენიმე წამში ან გადართე სხვა მოდელზე';
   if (status >= 500) return `სერვისის შეცდომა (${status}) — სცადე მოგვიანებით`;
   return `შეცდომა ${status}: ${raw}`;
 }
@@ -236,6 +262,7 @@ async function request(url, init) {
 
 // Options that a provider/model may refuse; switched off for the session after the first refusal.
 const optional = { fallbacks: true, effort: true, reasoning: true };
+const noThinkingModels = new Set();
 
 /**
  * One model turn. `conv.messages` is the conversation in the provider's format; it is only
@@ -248,18 +275,21 @@ export async function callModel(conv, system, tools) {
   if (!p.model) throw new Error('ჯერ აირჩიე მოდელი (ზემოთ)');
   const A = adapterFor(p);
   let stripped = false;
+  let retried503 = false;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const o = { ...optional };
+    const o = { ...optional, thinking: !noThinkingModels.has(p.model) };
     try {
       const data = await request(A.url(p), { method: 'POST', headers: A.headers(p, o), body: JSON.stringify(A.body(p, system, tools, conv.messages, o)) });
       return A.parse(data);
     } catch (e) {
+      if (e.status === 503 && !retried503) { retried503 = true; await new Promise(r => setTimeout(r, 1200)); continue; }
       if (e.status !== 400) throw e;
       const raw = String(e.raw || '');
       if (p.kind === 'anthropic' && optional.fallbacks && /fallback/i.test(raw)) { optional.fallbacks = false; continue; }
       if (p.kind === 'anthropic' && optional.effort && /effort|output_config/i.test(raw)) { optional.effort = false; continue; }
       if (p.kind === 'anthropic' && !stripped && /signature|thinking/i.test(raw)) { conv.messages = A.stripThinking(conv.messages); stripped = true; continue; }
       if (p.kind === 'openai' && optional.reasoning && /reasoning/i.test(raw)) { optional.reasoning = false; continue; }
+      if (p.kind === 'gemini' && o.thinking && /thinking/i.test(raw)) { noThinkingModels.add(p.model); continue; }
       throw e;
     }
   }
@@ -277,6 +307,7 @@ export async function listModels() {
   const data = await request(A.modelsUrl(p), { method: 'GET', headers });
   let ids = A.modelIds(data);
   if (p.id === 'openai') ids = ids.filter(id => /^(gpt|o\d|chatgpt)/.test(id) && !/audio|realtime|tts|transcribe|image|search|embedding/.test(id));
+  if (p.id === 'gemini') ids = ids.filter(id => /^(gemini|gemma)-/.test(id) && !/tts|image|embedding|aqa|robotics|computer-use|deep-research|veo|imagen/.test(id));
   return [...new Set(ids)].sort();
 }
 

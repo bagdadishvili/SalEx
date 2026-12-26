@@ -6,9 +6,9 @@
 import { getState, updateState, budgetMonthKey } from '../state.js';
 import { getSelectedMonth, monthLabelFull } from '../monthNav.js';
 import { renderMonthNav } from '../components.js';
-import { el, toast, undoToast, confirmDialog } from '../ui.js';
+import { el, toast, undoToast, confirmDialog, infoTip } from '../ui.js';
 import { runDiagnostics, diagnosticsText } from '../diagnostics.js';
-import { PROVIDERS, getAiConfig, setAiConfig, activeProvider, adapterFor, callModel, listModels, SYSTEM_PROMPT } from '../ai.js';
+import { PROVIDERS, GEMINI_QUICK_MODELS, getAiConfig, setAiConfig, activeProvider, adapterFor, callModel, listModels, SYSTEM_PROMPT } from '../ai.js';
 import { Aliases, TOOL_DEFS, READ_TOOLS, NOTE_TOOL, isWriteTool, runRead, readLabel, snapshotText, applyCall, describeCall } from '../aiTools.js';
 
 const MAX_ROUNDS = 6;            // model turns per message (reading data in between)
@@ -86,8 +86,54 @@ export function renderAssistant(root) {
     keyCard.innerHTML = '';
     const cfg = getAiConfig();
     const p = activeProvider();
-    keyCard.appendChild(el('div', { class: 'card__title', text: '🤖 AI ასისტენტი' }));
-    keyCard.appendChild(el('p', { class: 'card__sub', text: 'მიწერე ჩვეულებრივად, მაგ.: „დანაზოგიდან 100 € დავხარჯე მანქანის შეკეთებაზე", „ამ გადასახადის ფული ჩემს ანგარიშზე გადავიტანე" ან „ოქტომბერში რაზე დავხარჯეთ ყველაზე მეტი?". AI ხედავს ყველა მონაცემს და გთავაზობს ცვლილებებს — შენ მონიშნავ და დაადასტურებ. თავისით არაფერს ცვლის.' }));
+    const tip = infoTip('მიწერე ჩვეულებრივად, მაგ.: „კვებაში 35 € დავხარჯე“, „დანაზოგიდან 100 € დავხარჯე მანქანაზე“ ან „ამ თვეში რაზე დავხარჯეთ ყველაზე მეტი?“. AI გთავაზობს ცვლილებებს — შენ მონიშნავ და დაადასტურებ. თავისით არაფერს ცვლის.');
+    keyCard.appendChild(el('div', { class: 'ai-card__head' }, [el('div', { class: 'card__title', text: '🤖 AI ასისტენტი' }), tip.btn]));
+    keyCard.appendChild(tip.box);
+
+    // v22: 1-tap Gemini model & speed switcher right on the AI card (no need to open settings)
+    if (cfg.provider === 'gemini') {
+      const effortPills = el('div', { class: 'segmented ai-effort-pills', role: 'group', 'aria-label': 'სიჩქარე' }, [
+        ['low', '⚡ სწრაფი'],
+        ['medium', '🧠 ღრმა']
+      ].map(([val, lbl]) => {
+        const b = el('button', { type: 'button', class: 'segmented__btn', 'aria-pressed': String(cfg.effort === val), 'data-effort': val, text: lbl });
+        b.addEventListener('click', () => {
+          if (cfg.effort === val) return;
+          setAiConfig({ effort: val });
+          toast(val === 'low' ? 'რეჟიმი: ⚡ სწრაფი ✓' : 'რეჟიმი: 🧠 ღრმა ფიქრი ✓');
+          drawKey();
+        });
+        return b;
+      }));
+
+      const grid = el('div', { class: 'ai-model-grid', 'data-noedit': '' }, GEMINI_QUICK_MODELS.map(m => {
+        const active = p.model === m.id;
+        const btn = el('button', {
+          type: 'button',
+          class: 'ai-model-chip',
+          'aria-pressed': String(active),
+          'data-model': m.id
+        }, [
+          plain('span', 'ai-model-chip__name', m.label),
+          plain('span', 'ai-model-chip__sub', m.sub)
+        ]);
+        btn.addEventListener('click', () => {
+          if (p.model === m.id) return;
+          setAiConfig({ models: { gemini: m.id } });
+          toast(`მოდელი: ${m.label} ✓`);
+          drawKey();
+        });
+        return btn;
+      }));
+
+      keyCard.appendChild(el('div', { class: 'ai-quick' }, [
+        el('div', { class: 'ai-quick__head' }, [
+          el('span', { class: 'ai-quick__label', text: 'მოდელი (1 შეხებით)' }),
+          effortPills
+        ]),
+        grid
+      ]));
+    }
 
     const providerSel = el('select', { 'aria-label': 'AI სერვისი' }, Object.entries(PROVIDERS).map(([id, pr]) => el('option', { value: id, text: pr.label })));
     providerSel.value = cfg.provider;
