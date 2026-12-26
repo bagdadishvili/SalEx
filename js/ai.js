@@ -209,7 +209,7 @@ const gemini = {
     }));
     const stop = calls.length ? 'tool' : cand.finishReason === 'MAX_TOKENS' ? 'max' : /SAFETY|BLOCK|PROHIBITED|RECITATION|SPII/.test(cand.finishReason || '') ? 'refusal' : 'end';
     return {
-      text: parts.filter(x => typeof x.text === 'string' && !x.thought).map(x => x.text).join('\n').trim(), calls, stop,
+      text: parts.filter(x => typeof x.text === 'string' && !x.thought).map(x => x.text).join('').trim(), calls, stop,
       message: { role: 'model', parts: parts.length ? parts : [{ text: '…' }] }, usage
     };
   },
