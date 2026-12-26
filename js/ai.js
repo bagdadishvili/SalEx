@@ -234,7 +234,8 @@ function errorText(data) {
 }
 
 function niceError(status, raw) {
-  if (status === 401 || status === 403) return `API გასაღები არასწორია ან ამ მოდელზე წვდომა არ აქვს (${status})`;
+  if (status === 403 && /spend cap/i.test(raw)) return 'Google AI Studio-ში ამ პროექტის ხარჯის ლიმიტი (Spend cap) ამოწურულია (403) — შეამოწმე aistudio.google.com/spend ან ჩასვი უფასო (Free) გასაღები';
+  if (status === 401 || status === 403) return `API გასაღები არასწორია ან ამ მოდელზე წვდომა არ აქვს (${status})${raw ? ` — ${raw.slice(0, 120)}` : ''}`;
   if (status === 402) return 'ანგარიშზე თანხა არ არის (402) — შეავსე ბალანსი სერვისის საიტზე';
   if (status === 404) return `მოდელი ან მისამართი ვერ მოიძებნა (404) — აირჩიე მოდელი სიიდან (📋). ${raw}`.trim();
   if (status === 429) return 'ამ მოდელის ლიმიტი ამოიწურა (429) — სცადე ცოტა ხანში ან 1 შეხებით გადართე სხვა მოდელზე (მაგ. 3.5 Flash-Lite)';
