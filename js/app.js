@@ -48,17 +48,17 @@ export function navigate(route) {
 /**
  * Bottom menu (v20): every tab name is shown in FULL on one line — never cut with "…" and never
  * split. Tabs take the width their name needs, and if the names still do not fit, the font
- * shrinks a little (down to 8 px) until every name fits.
+ * shrinks a little until every name fits (v25: starts from 13 px; about 12 px on a 360 px phone).
  */
 let fitTimer = null;
 function fitNavLabels() {
   if (!tabBar || (window.matchMedia && window.matchMedia('(min-width: 860px)').matches)) { tabBar && tabBar.style.removeProperty('--tab-label-size'); return; }
   const labels = [...tabBar.querySelectorAll('.tab-bar__label')];
   const overflow = () => labels.some(l => l.scrollWidth > l.clientWidth + 0.5) || tabBar.scrollWidth > tabBar.clientWidth + 0.5;
-  let size = 11.5;
+  let size = 13;
   tabBar.style.setProperty('--tab-label-size', `${size}px`);
   while (overflow() && size > 8.5) {
-    size -= 0.5;
+    size -= 0.25;
     tabBar.style.setProperty('--tab-label-size', `${size}px`);
   }
 }
@@ -91,6 +91,7 @@ function render(route) {
   if (prevRoute && !sameRoute) scrollByRoute[prevRoute] = scrollY;
   viewRoot.innerHTML = '';
   viewRoot.dataset.route = route;
+  viewRoot.classList.toggle('is-new', !sameRoute);
   tabBar.querySelectorAll('.tab-bar__item').forEach(btn => {
     if (btn.dataset.route === route || (route === 'admin' && btn.dataset.route === 'settings')) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
@@ -125,6 +126,38 @@ function applyAppearance() {
   document.documentElement.style.setProperty('--accent', settings.accentColor);
   const rgb = hexToRgb(settings.accentColor);
   if (rgb) document.documentElement.style.setProperty('--accent-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
+  // the phone's status bar takes the page colour of the theme
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.setAttribute('content', settings.theme === 'dark' ? '#0b0f16' : '#f1f3f8');
+}
+
+/**
+ * Two facts the stylesheet needs from the screen: "is-scrolled" (the "+" button shrinks) and
+ * "kbd-open" (the phone keyboard is up — the bottom menu and "+" make room for typing).
+ */
+function watchScreen() {
+  const body = document.body;
+  window.addEventListener('scroll', () => body.classList.toggle('is-scrolled', window.scrollY > 60), { passive: true });
+  let width = window.innerWidth;
+  let full = window.innerHeight;
+  const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '') && document.activeElement.type !== 'checkbox';
+  const check = () => {
+    if (window.innerWidth !== width) { width = window.innerWidth; full = window.innerHeight; } // turned sideways
+    full = Math.max(full, window.innerHeight);
+    const open = typing() && window.innerHeight < full * 0.78;
+    if (open === body.classList.contains('kbd-open')) return;
+    body.classList.toggle('kbd-open', open);
+    // the AI chat: message field and "send" sit right above the keyboard
+    if (open) document.activeElement.closest('.ai-chat-card')?.scrollIntoView({ block: 'end' });
+  };
+  window.addEventListener('resize', check);
+  document.addEventListener('focusin', (e) => {
+    check();
+    // tapping an amount selects it, so typing replaces "0,00" at once
+    const f = e.target;
+    if (f && f.matches && f.matches('input[inputmode="decimal"]')) setTimeout(() => { if (document.activeElement === f) f.select(); }, 0);
+  });
+  document.addEventListener('focusout', () => setTimeout(check, 50));
 }
 
 function hexToRgb(hex) {
@@ -276,6 +309,7 @@ function init() {
   loadState();
   setTextResolver(resolveText);
   applyAppearance();
+  watchScreen();
 
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.protocol === 'file:') {
     runSelfChecks();
@@ -357,7 +391,7 @@ function askNewText(key, current, def) {
 }
 
 /** Shown in Settings; bump together with CACHE_VERSION in sw.js. */
-export const APP_VERSION = '24';
+export const APP_VERSION = '25';
 
 export { applyAppearance };
 

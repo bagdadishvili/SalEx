@@ -1,13 +1,14 @@
-// views/categories.js — unified category management (v3 model).
-// A category IS a dashboard block: it has a percent target, color and goal type.
+// views/categories.js — "გეგმა": the month's plan and the categories in ONE list (v25).
+// A category IS a dashboard block: it has a target (%, € or auto), color and goal type.
 // It can also be counted inside another category, or as personal free spending.
+// Each row: name + target field; a tap on the row opens the category's edit form (with delete).
 
 import { getState, updateState, FREE_BUCKET_ID } from '../state.js';
 import { formatPercent, formatMoney, parseAmountInput, targetEur, targetPct, sumAllPercents, totalIncome, planFor, categoryPlannedEur } from '../calc.js';
 import { getSelectedMonth, monthLabel } from '../monthNav.js';
-import { el, openModal, confirmDialog, toast } from '../ui.js';
+import { el, openModal, confirmDialog, toast, infoTip, whenHistorySettled } from '../ui.js';
+import { pickColor, COLOR_PRESETS, freePseudoCategory, PAYER_LABELS, renderMonthNav, renderFab, tapToOpen } from '../components.js';
 import { personTag } from '../texts.js';
-import { pickColor, COLOR_PRESETS, freePseudoCategory, PAYER_LABELS, renderMonthNav } from '../components.js';
 import { setPlanTarget, planInMonth } from '../plan.js';
 import { initMonth } from '../monthEngine.js';
 
@@ -36,100 +37,35 @@ export function renderCategories(root) {
 
   // The plan is per month (v18): pick which month you are planning.
   container.appendChild(renderMonthNav(() => draw()));
-  const addBtn = el('button', { class: 'btn btn--primary', text: '+ ახალი კატეგორია' });
-  container.appendChild(el('div', { class: 'btn-row' }, [addBtn]));
-
-  container.appendChild(el('p', {
-    class: 'card__sub',
-    text: 'ახალი კატეგორია ავტომატურად ჩნდება დეშბორდზე. „მინ. (დანაზოგი)" კატეგორიები ერთ ბარათშია — „💰 დანაზოგები".'
-  }));
-
   const planWrap = el('div', {});
   container.appendChild(planWrap);
-  const list = el('div', { class: 'list' });
-  container.appendChild(list);
+  container.appendChild(renderFab({ text: '+ ახალი კატეგორია' }, () => openCategoryForm(null, draw)));
 
-  function draw() {
-    renderPlan(planWrap, draw);
-    const state = getState();
-    list.innerHTML = '';
-
-    if (state.categories.length === 0) {
-      list.appendChild(el('div', { class: 'empty-state' }, [
-        el('div', { class: 'empty-state__icon', text: '🏷️' }),
-        el('div', { text: 'დაამატე პირველი კატეგორია' })
-      ]));
-      return;
-    }
-
-    // Top-level first, then their children, then free-spending ones.
-    const tops = state.categories.filter(c => !c.parentId);
-    const ordered = [];
-    tops.forEach(t => {
-      ordered.push(t);
-      state.categories.filter(c => c.parentId === t.id).forEach(ch => ordered.push(ch));
-    });
-    state.categories.filter(c => c.parentId === FREE_BUCKET_ID).forEach(c => ordered.push(c));
-    // Anything with a broken parent link — show too.
-    state.categories.forEach(c => { if (!ordered.includes(c)) ordered.push(c); });
-
-    ordered.forEach(cat => {
-      const count = usageCount(state, cat.id);
-      const isTop = !cat.parentId;
-      const pLabel = parentLabel(state, cat);
-
-      const row = el('div', { class: 'row' });
-      const main = el('div', { class: 'row__main' }, [
-        el('div', { class: 'row__name', style: 'display:flex;align-items:center;gap:8px' }, [
-          el('span', { class: 'color-dot', style: `background:${cat.color}` }),
-          el('span', { text: cat.name })
-        ]),
-        el('div', { class: 'row__meta' }, [
-          cat.parentId !== FREE_BUCKET_ID ? (() => {
-            const pc = planInMonth(state, { cat: cat.id }, getSelectedMonth());
-            const v = pc.targetType === 'auto' ? 'ავტო' : pc.targetType === 'amount' ? formatMoney(pc.amount, 'EUR', 0) : formatPercent(pc.percent);
-            return el('span', { class: 'chip', text: `${v}${isTop ? ` · ${cat.goalType === 'min' ? 'მინ.' : 'მაქს.'}` : ''}` });
-          })() : null,
-          el('span', { class: 'chip chip--account', title: 'ვისია', text: personTag(cat.owner || 'shared') }),
-          pLabel ? el('span', { class: 'chip', text: pLabel }) : null,
-          el('span', { text: String(count) + ' ჩანაწ.' })
-        ])
-      ]);
-
-      const actions = el('div', { class: 'row__actions' });
-      const editBtn = el('button', { class: 'icon-btn', 'aria-label': 'რედაქტირება', text: '✎' });
-      editBtn.addEventListener('click', () => openCategoryForm(cat, draw));
-
-      const deleteBtn = el('button', { class: 'icon-btn', 'aria-label': 'წაშლა', text: '🗑' });
-      deleteBtn.addEventListener('click', async () => {
-        if (count > 0) {
-          toast('ჯერ გადაანაწილე ტრანზაქციები/შაბლონები სხვა კატეგორიაზე', 'error');
-          return;
-        }
-        if (state.categories.some(c => c.parentId === cat.id)) {
-          toast('ჯერ გადაანაწილე ამ კატეგორიაში ჩათვლილი კატეგორიები', 'error');
-          return;
-        }
-        const ok = await confirmDialog(`წავშალო კატეგორია „${cat.name}"?`, { danger: true, confirmLabel: 'წაშლა' });
-        if (!ok) return;
-        updateState(draft => {
-          draft.categories = draft.categories.filter(x => x.id !== cat.id);
-          draft.settings.dashboardCardOrder = draft.settings.dashboardCardOrder.filter(k => k !== cat.id);
-          return draft;
-        });
-        toast('წაიშალა');
-        draw();
-      });
-
-      actions.append(editBtn, deleteBtn);
-      row.append(main, actions);
-      list.appendChild(row);
-    });
-  }
-
-  addBtn.addEventListener('click', () => openCategoryForm(null, draw));
-
+  function draw() { renderPlan(planWrap, draw); }
   draw();
+}
+
+/** Deletes a category that nothing uses any more. Resolves true if it was deleted. */
+async function deleteCategory(cat, onDone) {
+  const state = getState();
+  if (usageCount(state, cat.id) > 0) {
+    toast('ჯერ გადაანაწილე ტრანზაქციები/შაბლონები სხვა კატეგორიაზე', 'error');
+    return false;
+  }
+  if (state.categories.some(c => c.parentId === cat.id)) {
+    toast('ჯერ გადაანაწილე ამ კატეგორიაში ჩათვლილი კატეგორიები', 'error');
+    return false;
+  }
+  const ok = await confirmDialog(`წავშალო კატეგორია „${cat.name}"?`, { danger: true, confirmLabel: 'წაშლა' });
+  if (!ok) return false;
+  updateState(draft => {
+    draft.categories = draft.categories.filter(x => x.id !== cat.id);
+    draft.settings.dashboardCardOrder = draft.settings.dashboardCardOrder.filter(k => k !== cat.id);
+    return draft;
+  });
+  toast('წაიშალა');
+  onDone();
+  return true;
 }
 
 function fmtNum(v) {
@@ -160,10 +96,12 @@ function renderPlan(wrap, redraw) {
   const T = month ? totalIncome(month) : 0;
   wrap.innerHTML = '';
   const card = el('div', { class: 'card plan-card' });
-  card.appendChild(el('div', { class: 'card__title', text: `📊 გეგმა — ${monthLabel(key)}` }));
-  card.appendChild(el('p', { class: 'card__sub', text: T > 0
+  // v25: the three explanations are behind one ⓘ, so the list starts at the top of the screen
+  const tip = infoTip(T > 0
     ? `ჩაწერე პროცენტი, თანხა (€) ან „ავტო" — მეორე თავისით დაითვლება ${monthLabel(key)}-ის შემოსავლით (${formatMoney(T, 'EUR', 0)}). ათწილადებიც შეიძლება (მაგ. 12,5).`
-    : 'ჩაწერე პროცენტი ან თანხა (€). ამ თვეს შემოსავალი ჯერ არ აქვს ჩაწერილი — პროცენტი ↔ თანხის გადათვლა გამოჩნდება, როცა დეშბორდზე ხელფასებს ჩაწერ.' }));
+    : 'ჩაწერე პროცენტი ან თანხა (€). ამ თვეს შემოსავალი ჯერ არ აქვს ჩაწერილი — პროცენტი ↔ თანხის გადათვლა გამოჩნდება, როცა დეშბორდზე ხელფასებს ჩაწერ.');
+  const more = (text) => tip.box.appendChild(el('p', { text }));
+  card.append(el('div', { class: 'stat-card__head' }, [el('div', { class: 'stat-card__label', text: `📊 გეგმა — ${monthLabel(key)}` }), tip.btn]), tip.box);
 
   // Scope: a change applies from this month on (default) or to this month only. Earlier months never change.
   const scopeRow = el('div', { class: 'segmented plan-scope', role: 'tablist' });
@@ -173,9 +111,9 @@ function renderPlan(wrap, redraw) {
     scopeRow.appendChild(b);
   });
   card.appendChild(scopeRow);
-  card.appendChild(el('p', { class: 'card__sub', text: 'ცვლილება წინა თვეებს აღარ ეხება — ისინი ინარჩუნებენ თავის გეგმას.' }));
+  more('ცვლილება წინა თვეებს აღარ ეხება — ისინი ინარჩუნებენ თავის გეგმას.');
+  more('ახალი კატეგორია ავტომატურად ჩნდება დეშბორდზე. „მინ. (დანაზოგი)" კატეგორიები ერთ ბარათშია — „💰 დანაზოგები".');
 
-  const resolved = month ? planFor(month, state.categories, state.settings) : { categories: state.categories, settings: state.settings };
   const rows = el('div', { class: 'plan-rows' });
   const ordered = [];
   state.categories.filter(c => !c.parentId).forEach(top => {
@@ -194,7 +132,7 @@ function renderPlan(wrap, redraw) {
     sumEl.className = 'sum-indicator ' + (ok ? 'sum-indicator--ok' : 'sum-indicator--bad');
   };
 
-  const addRow = ({ label, depth, color, owner, cfg, ref, canAuto, plannedHere, isSaving }) => {
+  const addRow = ({ label, depth, color, owner, cfg, ref, canAuto, plannedHere, isSaving, cat }) => {
     const isAmt = cfg.targetType === 'amount';
     const isAuto = cfg.targetType === 'auto';
     const input = el('input', { type: 'text', inputmode: 'decimal', class: 'plan-input tabular-nums', value: fmtNum(isAmt ? cfg.amount : isAuto ? plannedHere : cfg.percent), 'aria-label': `${label} — მიზანი` });
@@ -236,15 +174,33 @@ function renderPlan(wrap, redraw) {
     calc();
     // The link to real money: what this month's entries of this category add up to.
     const hint = isSaving ? `ამ თვეში ჩანაწერებით: ${formatMoney(plannedHere, 'EUR', 0)}` : `ამ თვის ხარჯები: ${formatMoney(plannedHere, 'EUR', 0)}`;
-    rows.appendChild(el('div', { class: 'plan-row' + (depth ? ' plan-row--child' : '') }, [
-      el('span', { class: 'plan-row__name' }, [
-        el('span', { class: 'color-dot', style: `background:${color}` }), ` ${depth ? '↳ ' : ''}${label}`,
-        owner ? el('span', { class: 'chip chip--account plan-row__owner', 'data-noedit': '', text: personTag(owner) }) : null,
-        ref.cat ? el('span', { class: 'plan-row__hint tabular-nums', 'data-noedit': '', text: hint }) : null
+    const row = el('div', { class: 'plan-row' + (cat ? ' row' : '') + (depth ? ' plan-row--child' : '') }, [
+      planName(label, color),
+      el('div', { class: 'plan-row__inputs' }, [input, unit]),
+      el('div', { class: 'plan-row__hint tabular-nums', 'data-noedit': '' }, [
+        ownerChip(owner),
+        cat && !cat.parentId ? el('span', { text: cat.goalType === 'min' ? 'მინ.' : 'მაქს.' }) : null,
+        ref.cat ? el('span', { text: hint }) : null
       ]),
-      el('span', { class: 'plan-row__inputs' }, [input, unit]),
       other
-    ]));
+    ]);
+    if (cat) row.appendChild(tapToOpen(row, () => openCategoryForm(cat, redraw)));
+    rows.appendChild(row);
+  };
+  const ownerChip = (who) => el('span', { class: `chip chip--p-${who || 'shared'}`, title: 'ვისია', text: personTag(who || 'shared') });
+  const planName = (label, color) => el('div', { class: 'plan-row__name' }, [
+    el('span', { class: 'color-dot', style: `background:${color}` }), el('span', { text: label })
+  ]);
+  /** A category without a target of its own (free spending, or its parent is gone). */
+  const addPlainRow = (cat) => {
+    const row = el('div', { class: 'row plan-row' }, [
+      planName(cat.name, cat.color),
+      el('div', { class: 'plan-row__hint', 'data-noedit': '' }, [
+        ownerChip(cat.owner), parentLabel(state, cat) ? el('span', { text: parentLabel(state, cat) }) : null
+      ])
+    ]);
+    row.appendChild(tapToOpen(row, () => openCategoryForm(cat, redraw)));
+    rows.appendChild(row);
   };
 
   ordered.forEach(([c, depth]) => {
@@ -254,7 +210,7 @@ function renderPlan(wrap, redraw) {
     const isSaving = !!top && top.goalType === 'min';
     addRow({
       label: c.name, depth, color: c.color, owner: c.owner || 'shared', cfg, ref,
-      canAuto: true, isSaving,
+      canAuto: true, isSaving, cat: c,
       plannedHere: month ? categoryPlannedEur(month, c.id) : 0
     });
   });
@@ -262,9 +218,15 @@ function renderPlan(wrap, redraw) {
     const ref = { free: p };
     addRow({ label: `🛍 თავისუფალი`, depth: 0, color: state.settings.planFree[p].color, owner: p, cfg: planInMonth(state, ref, key), ref, canAuto: false, plannedHere: 0 });
   });
-  void resolved;
-  card.appendChild(rows);
+  state.categories.filter(c => !ordered.some(([o]) => o.id === c.id)).forEach(addPlainRow);
+  if (!state.categories.length) {
+    rows.prepend(el('div', { class: 'empty-state' }, [
+      el('div', { class: 'empty-state__icon', text: '🏷️' }),
+      el('div', { text: 'დაამატე პირველი კატეგორია' })
+    ]));
+  }
   card.appendChild(sumEl);
+  card.appendChild(rows);
   card.appendChild(el('details', { class: 'help-details plan-help' }, [
     el('summary', { text: '🔗 როგორ არის დაკავშირებული გეგმა, კატეგორიები და დეშბორდი' }),
     el('ul', { class: 'plan-help__list' }, [
@@ -377,11 +339,17 @@ function openCategoryForm(existing, onSaved) {
     termField,
     savingsGoalField,
     colorField,
-    el('p', { class: 'card__sub', text: '📤 „საქართველოში გადასარიცხი“ თითო შაბლონზე ან ტრანზაქციაზე ინიშნება.' })
+    el('p', { class: 'card__sub', text: '📤 „საქართველოში გადასარიცხი“ თითო შაბლონზე ან ტრანზაქციაზე ინიშნება.' }),
+    ...(isEdit ? [el('p', { class: 'card__sub', text: String(usageCount(state, existing.id)) + ' ჩანაწ.' })] : [])
   );
   syncVisibility();
 
   const actions = el('div', { class: 'btn-row' });
+  if (isEdit) {
+    const del = el('button', { class: 'btn btn--danger-ghost', type: 'button', text: 'წაშლა' });
+    del.addEventListener('click', async () => { if (await deleteCategory(existing, onSaved)) whenHistorySettled(() => close()); });
+    actions.appendChild(del);
+  }
   actions.appendChild(el('button', { class: 'btn btn--primary', type: 'submit', text: isEdit ? 'შენახვა' : 'დამატება' }));
   form.appendChild(actions);
 

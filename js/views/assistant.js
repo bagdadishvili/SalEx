@@ -196,8 +196,9 @@ export function renderAssistant(root) {
   root.appendChild(container);
   container.appendChild(renderMonthNav(() => { drawThreadBar(); drawLog(); drawChecks(); }));
 
-  // ---- compact model & API settings card ----
-  const keyCard = el('div', { class: 'card ai-toolbar-card' });
+  // ---- model, speed and key: one folded line above the chat (v25); open while there is no key ----
+  const keyCard = el('details', { class: 'card ai-setup' });
+  keyCard.open = !activeProvider().key;
   container.appendChild(keyCard);
   let modelList = [];
 
@@ -207,7 +208,13 @@ export function renderAssistant(root) {
     const p = activeProvider();
     const tip = infoTip('მიწერე ჩვეულებრივად, მაგ.: „კვებაში 35 € დავხარჯე“, „დანაზოგიდან 100 € დავხარჯე მანქანაზე“ ან „ამ თვეში რაზე დავხარჯეთ ყველაზე მეტი?“. AI გთავაზობს ცვლილებებს — შენ მონიშნავ და დაადასტურებ. თავისით არაფერს ცვლის.');
 
-    const headChildren = [el('div', { class: 'card__title', text: '🤖 AI ასისტენტი' }), tip.btn];
+    keyCard.appendChild(el('summary', {}, [
+      el('span', { class: 'card__title', text: '🤖 AI ასისტენტი' }),
+      plain('span', 'ai-setup__model', p.key ? (shortModelName(p.model) || p.label) : '')
+    ]));
+    const body = el('div', { class: 'ai-setup__body' });
+    keyCard.appendChild(body);
+    const headChildren = [];
     if (cfg.provider === 'gemini') {
       const effortPills = el('div', { class: 'segmented ai-effort-pills', role: 'group', 'aria-label': 'სიჩქარე' }, [
         ['low', '⚡ სწრაფი'],
@@ -224,10 +231,11 @@ export function renderAssistant(root) {
       }));
       headChildren.push(effortPills);
     }
-    keyCard.appendChild(el('div', { class: 'ai-card__head' }, headChildren));
-    keyCard.appendChild(tip.box);
+    headChildren.push(tip.btn);
+    body.appendChild(el('div', { class: 'ai-card__head' }, headChildren));
+    body.appendChild(tip.box);
 
-    // v22/v23: compact 1-tap Gemini model grid (always visible, takes minimal vertical space)
+    // v22/v23: 1-tap Gemini model grid
     if (cfg.provider === 'gemini') {
       const grid = el('div', { class: 'ai-model-grid', 'data-noedit': '' }, GEMINI_QUICK_MODELS.map(m => {
         const active = p.model === m.id;
@@ -249,7 +257,7 @@ export function renderAssistant(root) {
         });
         return btn;
       }));
-      keyCard.appendChild(el('div', { class: 'ai-quick' }, [grid]));
+      body.appendChild(el('div', { class: 'ai-quick' }, [grid]));
     }
 
     const providerSel = el('select', { 'aria-label': 'AI სერვისი' }, Object.entries(PROVIDERS).map(([id, pr]) => el('option', { value: id, text: pr.label })));
@@ -312,7 +320,7 @@ export function renderAssistant(root) {
       el('div', { class: 'field' }, [el('label', { text: 'ფიქრის სიღრმე' }), effortSel]),
       el('p', { class: 'card__sub', text: 'გასაღებები და ჩათის ისტორია ინახება მხოლოდ ამ მოწყობილობაზე — ბექაფებში და სინქრონიზაციაში არ გადადის.' })
     ]);
-    keyCard.appendChild(details);
+    body.appendChild(details);
   }
 
   // ---- full-height chat card with thread bar, history modal & comfortable composer ----
@@ -324,14 +332,17 @@ export function renderAssistant(root) {
     class: 'ai-composer__input',
     placeholder: 'მიწერე AI-ს… მაგ.: კვებაში 35 € დავხარჯე',
     'aria-label': 'შეტყობინება AI-ს',
-    rows: '3'
+    rows: '2'
   });
   const send = el('button', { type: 'button', class: 'btn btn--primary btn--sm ai-composer__send', text: 'გაგზავნა' });
-  const composerMeta = plain('span', 'ai-composer__meta', '');
+  // which model answers, for which month — a tap opens the model settings
+  const composerMeta = plain('button', 'ai-composer__meta', '');
+  composerMeta.type = 'button';
+  composerMeta.addEventListener('click', () => { keyCard.open = !keyCard.open; if (keyCard.open) window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
   function autoSizeBox() {
     box.style.height = 'auto';
-    box.style.height = `${Math.min(240, Math.max(78, box.scrollHeight || 78))}px`;
+    box.style.height = `${Math.min(200, Math.max(62, box.scrollHeight || 62))}px`;
   }
   box.addEventListener('input', autoSizeBox);
 

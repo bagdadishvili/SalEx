@@ -55,12 +55,14 @@ export function summaryCard({ month, categories, settings }) {
       el('div', { class: 'summary-line__top' }, [
         el('span', { class: 'summary-line__label', ...tx(labelKey) }),
         el('span', { class: 'summary-line__right tabular-nums' }, [
-          el('span', { class: 'summary-line__value', text: `${formatMoney(done, 'EUR', 0)} / ${formatMoney(planned, 'EUR', 0)}` }),
-          el('span', { class: 'summary-line__pct', text: pctText })
+          el('span', { class: 'summary-line__value', text: `${formatMoney(done, 'EUR', 0)} / ${formatMoney(planned, 'EUR', 0)}` })
         ])
       ]),
       progressBar(pct, done > planned + 0.5 ? 'var(--danger)' : undefined),
-      el('div', { class: 'stat-card__sub tabular-nums', text: `${doneWord}: ${formatMoney(done, 'EUR')} · დარჩა: ${formatMoney(Math.max(0, planned - done), 'EUR')}` })
+      el('div', { class: 'summary-line__foot tabular-nums' }, [
+        el('div', { class: 'stat-card__sub', text: `${doneWord}: ${formatMoney(done, 'EUR')} · დარჩა: ${formatMoney(Math.max(0, planned - done), 'EUR')}` }),
+        el('span', { class: 'summary-line__pct', text: pctText })
+      ])
     ]);
   };
   card.appendChild(progressLine('summary.bills', o.bills.paid, o.bills.planned, 'გადახდილი'));

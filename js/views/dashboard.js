@@ -9,7 +9,9 @@ import { openPrepareWizard, preparationPreview } from '../prepare.js';
 import { monthLabel, monthLabelFull, getSelectedMonth, setSelectedMonth, onMonthChange, getUiPref, setUiPref } from '../monthNav.js';
 import { computeDashboard, effectiveCardOrder, formatMoney, planFor } from '../calc.js';
 import { el, toast } from '../ui.js';
-import { renderMonthNav } from '../components.js';
+import { renderMonthNav, renderFab } from '../components.js';
+import { openTransactionForm } from './transactions.js';
+import { tx } from '../texts.js';
 import { navigate } from '../app.js';
 import { revealInSettings } from './settings.js';
 import { summaryCard, incomeCard, rateCard, autoRefreshRate } from './dash/top.js';
@@ -150,6 +152,8 @@ export function renderDashboard(root) {
   ]);
   customize.firstChild.addEventListener('click', () => { navigate('settings'); setTimeout(() => revealInSettings('dashboard-layout'), 50); });
   container.appendChild(customize);
+  // v25: a new expense can be added from here too, without opening the expenses page
+  container.appendChild(renderFab(tx('btn.newExpense'), () => openTransactionForm(null, getSelectedMonth(), draw)));
 
   /** Jump to another month (from the period table) and keep the selector in sync. */
   function goToMonth(k) {

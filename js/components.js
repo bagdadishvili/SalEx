@@ -10,8 +10,9 @@ const YEAR_RANGE_BACK = 3;
 const YEAR_RANGE_FWD = 4;
 
 /**
- * Month selector: "◀ [year ▾] [month ▾] ▶ [დღეს]" — calls onChange(newKey) after updating
- * the shared selection. The "დღეს" button appears only when another month is selected.
+ * Month selector on ONE line (v25): "◀ [month ▾] [year ▾] ▶  🔒 [დღეს]" — calls onChange(newKey)
+ * after updating the shared selection. It stays at the top while the page scrolls. "დღეს" appears
+ * only when another month is selected; the lock (its text is the tooltip) only on a closed month.
  */
 export function renderMonthNav(onChange) {
   const wrap = el('div', { class: 'month-nav' });
@@ -38,7 +39,7 @@ export function renderMonthNav(onChange) {
   });
   monthSelect.value = String(curM);
 
-  const closedBadge = el('span', { class: 'chip chip--closed month-nav__closed', text: '🔒 დახურულია', hidden: 'true' });
+  const closedBadge = el('span', { class: 'chip chip--closed month-nav__closed', title: '🔒 დახურულია', text: '🔒 დახურულია', hidden: 'true' });
 
   function syncFromSelected() {
     const sel = getSelectedMonth();
@@ -79,8 +80,39 @@ export function renderMonthNav(onChange) {
   yearSelect.addEventListener('change', commitFromSelects);
   monthSelect.addEventListener('change', commitFromSelects);
 
-  wrap.append(prev, yearSelect, monthSelect, next, today, closedBadge);
+  wrap.append(prev, monthSelect, yearSelect, next, closedBadge, today);
   return wrap;
+}
+
+/**
+ * The floating "+" of a page (v25), always under the thumb: with its full label at the top of the
+ * page, a round "+" while scrolling. `label` = tx('btn.…') or { text: '…' } — the same wording
+ * (and the same renames) as the old buttons; a "+" at its start is shown as the icon.
+ */
+export function renderFab(label, onClick) {
+  const text = el('span', { class: 'fab__label', ...label });
+  text.textContent = text.textContent.replace(/^\s*[+＋]\s*/, '');
+  const btn = el('button', { type: 'button', class: 'fab', 'aria-label': text.textContent }, [
+    el('span', { class: 'fab__icon', 'aria-hidden': 'true', text: '+ ' }), text
+  ]);
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+/**
+ * Tapping a list row opens its edit form (v25). The row also keeps a real "›" button for the
+ * keyboard and screen readers. Taps on the row's own buttons and fields are left alone.
+ */
+export function tapToOpen(row, open) {
+  row.classList.add('row--tap');
+  row.addEventListener('click', (e) => {
+    if (document.body.classList.contains('text-edit-mode')) return;
+    if (e.target.closest('button, input, select, a, label')) return;
+    open();
+  });
+  const btn = el('button', { type: 'button', class: 'row__open', 'aria-label': 'რედაქტირება', text: '›' });
+  btn.addEventListener('click', open);
+  return btn;
 }
 
 function hexToRgb(hex) {

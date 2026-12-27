@@ -4,14 +4,14 @@ import { getState, updateState, ensureMonth, todayISO, FREE_BUCKET_ID } from '..
 import { generateMonthTransactions, monthNeedsGeneration, monthIsPrepared, initMonth, addTemplateToMonth } from '../monthEngine.js';
 import { openPrepareWizard, preparationPreview } from '../prepare.js';
 import { monthLabelFull } from '../monthNav.js';
-import { txnAmountEur, txnPlannedEur, txnPaidEur, resolveTopCategory, formatMoney, parseAmountInput, isEnvelope, isExtra, envelopeSpent, envelopeUsed, isTwoStep, isTransferred } from '../calc.js';
+import { txnAmountEur, txnPlannedEur, txnPaidEur, formatMoney, parseAmountInput, isEnvelope, isExtra, envelopeSpent, envelopeUsed, isTwoStep, isTransferred } from '../calc.js';
 import { openEnvelopeDialog } from '../envelope.js';
 import { t, tx, personName, genitive } from '../texts.js';
 import { fetchEurGelRate } from '../rates.js';
-import { el, openModal, confirmDialog, toast, undoToast, formatDate } from '../ui.js';
+import { el, openModal, confirmDialog, toast, undoToast, formatDate, whenHistorySettled } from '../ui.js';
 import { getSelectedMonth, onMonthChange } from '../monthNav.js';
 import { isOn } from '../features.js';
-import { renderMonthNav, bucketChip, freePseudoCategory, payerChip, georgiaChip, categoryChips, categoryOptions, PAYER_LABELS } from '../components.js';
+import { renderMonthNav, renderFab, tapToOpen, payerChip, georgiaChip, categoryChips, categoryOptions, PAYER_LABELS } from '../components.js';
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -38,11 +38,7 @@ export function renderTransactions(root) {
   const monthNav = renderMonthNav(() => draw());
   container.appendChild(monthNav);
 
-  const toolbar = el('div', { class: 'btn-row btn-row--split' });
-  const addBtn = el('button', { class: 'btn btn--primary', ...tx('btn.newExpense') });
-  const regenBtn = el('button', { class: 'btn btn--secondary', ...tx('btn.prepare') });
-  toolbar.append(addBtn, regenBtn);
-  container.appendChild(toolbar);
+  const regenBtn = el('button', { type: 'button', class: 'btn btn--secondary', ...tx('btn.prepare') });
   const prepBanner = el('div', {});
   container.appendChild(prepBanner);
 
@@ -51,7 +47,8 @@ export function renderTransactions(root) {
   const clearSearchBtn = el('button', { type: 'button', class: 'icon-btn icon-btn--sm txn-search__clear', 'aria-label': 'ძებნის გასუფთავება', text: '✕', hidden: searchQuery ? null : 'true' });
   searchIn.addEventListener('input', () => { searchQuery = searchIn.value; clearSearchBtn.hidden = !searchQuery; draw(); });
   clearSearchBtn.addEventListener('click', () => { searchQuery = ''; searchIn.value = ''; clearSearchBtn.hidden = true; draw(); searchIn.focus(); });
-  container.appendChild(el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn]));
+  // v25: search and "prepare the month" share one line; "new expense" is the floating "+"
+  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn]), regenBtn]));
 
   // v20: all filters in ONE row that scrolls sideways — three rows took half a phone screen
   const statusRow = el('div', { class: 'filter-row filter-row--scroll' });
@@ -93,7 +90,7 @@ export function renderTransactions(root) {
 
   groupToggle.addEventListener('click', () => { groupByBucket = !groupByBucket; drawFilterState(); draw(); });
 
-  addBtn.addEventListener('click', () => openTransactionForm(null, getSelectedMonth(), draw));
+  container.appendChild(renderFab(tx('btn.newExpense'), () => openTransactionForm(null, getSelectedMonth(), draw)));
 
   // Opens the visual preparation screen: shows what comes from templates, lets you add back skipped ones.
   regenBtn.addEventListener('click', () => openPrepareWizard(getSelectedMonth(), () => draw()));
@@ -203,27 +200,29 @@ function filterBtn(label, onClick, tkey) {
   return btn;
 }
 
+/**
+ * One entry (v25, compact): name + amount on the first line, details + pay button on the second.
+ * A tap opens the edit form — "delete" is there too.
+ */
 function txnRow(txn, month, key, categories, refresh) {
   const category = categories.find(c => c.id === txn.categoryId);
-  const top = category ? resolveTopCategory(categories, category.id) : null;
-  const bucket = top ? (top.parentId === FREE_BUCKET_ID ? freePseudoCategory() : top) : null;
   const envelope = isEnvelope(txn);
   const overdue = !envelope && !txn.paid && txn.dueDate && txn.dueDate < todayISO();
 
   const row = el('div', { class: 'row' + (txn.paid ? ' row--paid' : '') + (overdue ? ' row--overdue' : '') + (!txn.paid && txn.transferredAt ? ' row--moved' : '') });
 
-  const main = el('div', { class: 'row__main' }, [
-    el('div', { class: 'row__name', text: txn.name }),
-    el('div', { class: 'row__meta' }, [
-      // food/fuel and the extras bought with that money are "expenses", not bills of their category
-      ...(envelope ? [el('span', { class: 'chip', text: '🛒 ხარჯი' })]
-        : isExtra(txn) ? [el('span', { class: 'chip', text: '🧺 დამატებითი ხარჯი' })]
-        : txn.kind === 'fromSavings' ? [...categoryChips(categories, txn.categoryId), el('span', { class: 'chip', text: `💸 ${categories.find(c => c.id === txn.fromSavings)?.name || 'დანაზოგი'}-დან` })]
-        : categoryChips(categories, txn.categoryId)),
-      txn.toGeorgia || category?.georgiaTransfer ? georgiaChip() : null,
-      payerChip(txn.account),
-      envelope ? null : el('span', { text: formatDate(txn.dueDate) })
-    ])
+  // the category is not repeated when the entry itself has that name (savings)
+  const catChips = category && category.name === txn.name ? [] : categoryChips(categories, txn.categoryId);
+  const sameYear = (txn.dueDate || '').slice(0, 4) === key.slice(0, 4);
+  const meta = el('div', { class: 'row__meta' }, [
+    payerChip(txn.account),
+    // food/fuel and the extras bought with that money are "expenses", not bills of their category
+    ...(envelope ? [el('span', { class: 'chip', text: '🛒 ხარჯი' })]
+      : isExtra(txn) ? [el('span', { class: 'chip', text: '🧺 დამატებითი ხარჯი' })]
+      : txn.kind === 'fromSavings' ? [...catChips, el('span', { class: 'chip', text: `💸 ${categories.find(c => c.id === txn.fromSavings)?.name || 'დანაზოგი'}-დან` })]
+      : catChips),
+    txn.toGeorgia || category?.georgiaTransfer ? georgiaChip() : null,
+    envelope ? null : el('span', { class: 'tabular-nums', text: sameYear ? formatDate(txn.dueDate).slice(0, 5) : formatDate(txn.dueDate) })
   ]);
 
   const amountEur = txnAmountEur(txn, month.exchangeRate);
@@ -242,49 +241,48 @@ function txnRow(txn, month, key, categories, refresh) {
     ]);
   }
 
-  const actions = el('div', { class: 'row__actions' });
+  const openBtn = tapToOpen(row, () => openTransactionForm(txn, key, refresh));
+  row.append(
+    el('div', { class: 'row__line' }, [el('div', { class: 'row__name', text: txn.name }), amount, openBtn]),
+    el('div', { class: 'row__line row__line--sub' }, [meta, el('div', { class: 'row__actions' }, [payButton(txn, month, refresh)])])
+  );
+  return row;
+}
 
-  const payBtn = payButton(txn, month, refresh);
-
-  const editBtn = el('button', { class: 'icon-btn', 'aria-label': 'რედაქტირება', text: '✎' });
-  editBtn.addEventListener('click', () => openTransactionForm(txn, key, refresh));
-
-  const deleteBtn = el('button', { class: 'icon-btn', 'aria-label': 'წაშლა', text: '🗑' });
-  deleteBtn.addEventListener('click', async () => {
-    const ok = await confirmDialog('წავშალო ეს ტრანზაქცია?', { danger: true, confirmLabel: 'წაშლა' });
-    if (!ok) return;
-    const copy = JSON.parse(JSON.stringify(txn));
-    const monthOfTxn = key;
-    updateState(draft => {
-      const m = findMonthByTxnId(draft, txn.id);
-      if (m) {
-        m.transactions = m.transactions.filter(t => t.id !== txn.id);
-        // A deleted template transaction must not silently come back on the next render.
-        if (txn.templateId) {
-          if (!Array.isArray(m.skipTemplates)) m.skipTemplates = [];
-          if (!m.skipTemplates.includes(txn.templateId)) m.skipTemplates.push(txn.templateId);
-        }
+/** Deletes one entry after a question, with "↩ undo". Resolves true if it was deleted. */
+async function deleteTransaction(txn, refresh) {
+  const ok = await confirmDialog('წავშალო ეს ტრანზაქცია?', { danger: true, confirmLabel: 'წაშლა' });
+  if (!ok) return false;
+  const key = monthOfTxn(getState(), txn.id);
+  const fresh = key && getState().months[key].transactions.find(t => t.id === txn.id);
+  if (!fresh) return true; // already gone (deleted on the other phone meanwhile)
+  const copy = JSON.parse(JSON.stringify(fresh));
+  updateState(draft => {
+    const m = findMonthByTxnId(draft, txn.id);
+    if (m) {
+      m.transactions = m.transactions.filter(t => t.id !== txn.id);
+      // A deleted template transaction must not silently come back on the next render.
+      if (copy.templateId) {
+        if (!Array.isArray(m.skipTemplates)) m.skipTemplates = [];
+        if (!m.skipTemplates.includes(copy.templateId)) m.skipTemplates.push(copy.templateId);
       }
+    }
+    return draft;
+  });
+  undoToast('წაიშალა', () => {
+    updateState(draft => {
+      const m = draft.months[key];
+      if (!m || m.transactions.some(t => t.id === copy.id)) return draft;
+      delete copy._u;
+      m.transactions.push(copy);
+      if (copy.templateId) m.skipTemplates = (m.skipTemplates || []).filter(id => id !== copy.templateId);
       return draft;
     });
-    undoToast('წაიშალა', () => {
-      updateState(draft => {
-        const m = draft.months[monthOfTxn];
-        if (!m || m.transactions.some(t => t.id === copy.id)) return draft;
-        delete copy._u;
-        m.transactions.push(copy);
-        if (copy.templateId) m.skipTemplates = (m.skipTemplates || []).filter(id => id !== copy.templateId);
-        return draft;
-      });
-      toast('დაბრუნდა ✓');
-      refresh();
-    });
+    toast('დაბრუნდა ✓');
     refresh();
   });
-
-  actions.append(payBtn, editBtn, deleteBtn);
-  row.append(main, amount, actions);
-  return row;
+  refresh();
+  return true;
 }
 
 /**
@@ -607,9 +605,9 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
     tplExtra
   ]);
 
-  form.append(
+  // .filter(Boolean): a native append() would print "null" for the parts that do not apply
+  form.append(...[
     el('div', { class: 'field' }, [el('label', { text: 'სახელი' }), nameInput]),
-    el('div', { class: 'field' }, [el('label', { text: 'კატეგორია' }), categorySelect]),
     el('div', { class: 'field-row' }, [
       fromSav ? null : el('div', { class: 'field' }, [el('label', { text: showPaid ? 'გეგმა (დაგეგმილი თანხა)' : 'თანხა' }), amountInput]),
       showPaid ? el('div', { class: 'field' }, [el('label', { text: '✓ გადახდილი თანხა' }), paidInput]) : null,
@@ -617,19 +615,26 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
     ]),
     showPaid && !fromSav ? el('p', { class: 'card__sub', text: 'გადახდილ ჩანაწერს ორი თანხა აქვს: გეგმა და რეალურად გადახდილი. სიაში და ჯამებში ჩანს გადახდილი.' }) : null,
     fromSav ? el('p', { class: 'card__sub', text: '💸 ეს ხარჯი დანაზოგიდან გადაიხადეთ — თანხა აკლდება დანაზოგის ნაშთს.' }) : null,
-    el('div', { class: 'field' }, [el('label', { text: 'გადახდის თარიღი' }), dueDateInput]),
-    el('label', { class: 'field checkbox-field' }, [georgiaBox, el('span', { text: '📤 საქართველოში გადასარიცხი' })]),
+    el('div', { class: 'field' }, [el('label', { text: 'კატეგორია' }), categorySelect]),
     el('div', { class: 'field' }, [el('label', { text: 'ვინ იხდის (ვისი ანგარიშიდან)' }), accountSelect]),
     movedField,
+    el('div', { class: 'field' }, [el('label', { text: 'გადახდის თარიღი' }), dueDateInput]),
+    el('label', { class: 'field checkbox-field' }, [georgiaBox, el('span', { text: '📤 საქართველოში გადასარიცხი' })]),
     el('div', { class: 'field' }, [el('label', { text: 'შენიშვნა' }), noteInput]),
     asTemplateField
-  );
+  ].filter(Boolean));
 
   const actions = el('div', { class: 'btn-row' });
+  if (isEdit) {
+    const del = el('button', { class: 'btn btn--danger-ghost', type: 'button', text: 'წაშლა' });
+    del.addEventListener('click', async () => { if (await deleteTransaction(existing, onSaved)) whenHistorySettled(() => close()); });
+    actions.appendChild(del);
+  }
   actions.appendChild(el('button', { class: 'btn btn--primary', type: 'submit', text: isEdit ? 'შენახვა' : 'დამატება' }));
   form.appendChild(actions);
 
   const { close } = openModal(form, { title: isEdit ? 'ტრანზაქციის რედაქტირება' : 'ახალი ხარჯი ამ თვეში' });
+  if (!isEdit) nameInput.focus();
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();

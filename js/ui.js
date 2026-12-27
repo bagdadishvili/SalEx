@@ -80,7 +80,17 @@ export function openModal(bodyEl, { title = '', onClose } = {}) {
     const r = textResolver ? textResolver(title) : null;
     h.textContent = keepLastWords(r ? r.text : title);
     if (r && r.renameable) h.setAttribute('data-rtext', r.key || title);
-    modal.appendChild(h);
+    // v25: the title stays at the top of the sheet, with ✕ next to it
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'icon-btn modal__close';
+    x.setAttribute('aria-label', rt('გაუქმება'));
+    x.textContent = '✕';
+    x.addEventListener('click', () => close());
+    const head = document.createElement('div');
+    head.className = 'modal__head';
+    head.append(h, x);
+    modal.appendChild(head);
   }
   modal.appendChild(bodyEl);
   overlay.appendChild(modal);
@@ -96,10 +106,12 @@ export function openModal(bodyEl, { title = '', onClose } = {}) {
     if (i >= 0) openDialogs.splice(i, 1);
     document.removeEventListener('keydown', escHandler);
     overlay.remove();
+    document.body.classList.toggle('has-dialog', openDialogs.length > 0);
     if (fromBack !== true && pushed && history.state && history.state.fbDialog) { skipPops++; history.back(); }
     if (onClose) onClose();
   }
   openDialogs.push(close);
+  document.body.classList.add('has-dialog');
 
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) close();

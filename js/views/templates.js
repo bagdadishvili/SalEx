@@ -1,11 +1,11 @@
 // views/templates.js — Templates CRUD per master-prompt §5.3.
 
-import { getState, updateState, FREE_BUCKET_ID } from '../state.js';
-import { isTemplateDueInMonth, resolveTopCategory, gelToEur, formatMoney, parseAmountInput, ACCOUNT_LABELS } from '../calc.js';
+import { getState, updateState } from '../state.js';
+import { isTemplateDueInMonth, gelToEur, formatMoney, parseAmountInput } from '../calc.js';
 import { parseTemplatePack, addStarterTemplates } from '../starterPack.js';
-import { el, openModal, confirmDialog, toast, undoToast, formatDate, infoTip } from '../ui.js';
+import { el, openModal, confirmDialog, toast, undoToast, infoTip, whenHistorySettled } from '../ui.js';
 import { budgetMonthKey } from '../state.js';
-import { getSelectedMonth, setSelectedMonth, monthLabel, shiftMonthKey } from '../monthNav.js';
+import { getSelectedMonth, monthLabel, shiftMonthKey } from '../monthNav.js';
 import { openPrepareWizard } from '../prepare.js';
 import { monthIsPrepared, addTemplateToMonth } from '../monthEngine.js';
 import { navigate } from '../app.js';
@@ -13,14 +13,7 @@ import { tx, personTag } from '../texts.js';
 import { getUiPref, setUiPref } from '../monthNav.js';
 import { isOn } from '../features.js';
 import { forecastTemplate } from '../insights.js';
-import { bucketChip, freePseudoCategory, payerChip, georgiaChip, categoryChips, TEMPLATE_GROUPS, groupOfTemplate, categoryOptions, PAYER_LABELS } from '../components.js';
-
-function bucketOfCategory(state, category) {
-  if (!category) return null;
-  const top = resolveTopCategory(state.categories, category.id);
-  if (!top) return null;
-  return top.parentId === FREE_BUCKET_ID ? freePseudoCategory() : top;
-}
+import { renderFab, tapToOpen, payerChip, georgiaChip, categoryChips, TEMPLATE_GROUPS, groupOfTemplate, categoryOptions, PAYER_LABELS } from '../components.js';
 
 const TYPE_LABELS = { fixed: 'ფიქსირებული', variable: 'ცვლადი', envelope: '🛒 ყოველდღიური ბიუჯეტი' };
 
@@ -61,18 +54,13 @@ export function renderTemplates(root) {
   const container = el('div', { class: 'templates-view' });
   root.appendChild(container);
 
-  const header = el('div', { class: 'btn-row btn-row--split' });
-  const addBtn = el('button', { class: 'btn btn--primary', ...tx('btn.newTemplate') });
-
   // Visual month preparation: opens on the current month if it isn't prepared yet, else the next one.
-  const nextBtn = el('button', { class: 'btn btn--secondary', ...tx('btn.prepare') });
+  const nextBtn = el('button', { type: 'button', class: 'btn btn--secondary', ...tx('btn.prepare') });
   nextBtn.addEventListener('click', () => {
     const cur = budgetMonthKey();
     const target = monthIsPrepared(getState(), cur) ? shiftMonthKey(cur, 1) : cur;
     openPrepareWizard(target, () => navigate('dashboard'));
   });
-  header.append(addBtn, nextBtn);
-  container.appendChild(header);
 
   // Bulk-add templates from a private JSON file (kept outside the public repo) — placed cleanly at page bottom.
   const fileInput = el('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
@@ -112,7 +100,9 @@ export function renderTemplates(root) {
   const payerSel = sel('payer', [['all', '👥 ყველა'], ['shared', personTag('shared')], ['giorgi', personTag('giorgi')], ['nino', personTag('nino')]]);
   const statusSel = sel('status', [['active', 'აქტიური'], ['inactive', 'გამორთული'], ['all', 'ყველა']]);
   const sortSel = sel('sort', [['group', '↕ ჯგუფებით'], ['name', '↕ სახელით (ა-ჰ)'], ['amountDesc', '↕ თანხით (დიდიდან)'], ['amountAsc', '↕ თანხით (პატარიდან)'], ['next', '↕ შემდეგი გადახდით']]);
-  container.appendChild(el('div', { class: 'tpl-toolbar' }, [search, groupSel, payerSel, statusSel, sortSel]));
+  // v25: search + "prepare the month" on one line, the four filters on one line that scrolls sideways
+  container.appendChild(el('div', { class: 'list-tools' }, [search, nextBtn]));
+  container.appendChild(el('div', { class: 'tpl-toolbar' }, [groupSel, payerSel, statusSel, sortSel]));
 
   const list = el('div', { class: 'list' });
   container.appendChild(list);
@@ -190,18 +180,16 @@ export function renderTemplates(root) {
       const cycleLabel = tpl.oneTime ? 'ერთჯერადი' : (CYCLE_OPTIONS.find(c => c.value === tpl.cycleMonths)?.label || `${tpl.cycleMonths} თვეში ერთხელ`);
       const nextMonth = tpl.active ? nextDueMonth(tpl) : null;
 
-      const row = el('div', { class: 'row' + (tpl.active ? '' : ' row--paid') });
-      const main = el('div', { class: 'row__main' }, [
-        el('div', { class: 'row__name', text: tpl.name }),
-        el('div', { class: 'row__meta' }, [
-          ...(showCategory ? categoryChips(state.categories, tpl.categoryId) : []),
-          tpl.toGeorgia ? georgiaChip() : null,
-          payerChip(tpl.account),
-          tpl.type === 'variable' ? el('span', { class: 'chip', text: TYPE_LABELS[tpl.type] }) : null,
-          tpl.cycleMonths > 1 || tpl.oneTime ? el('span', { class: 'chip', text: cycleLabel }) : null,
-          forecastChip(state, tpl)
-        ]),
-        el('div', { class: 'row__meta', text: nextMonth ? `შემდეგი: ${monthLabel(nextMonth)}` : (tpl.active ? '' : 'გამორთულია') })
+      const row = el('div', { class: 'row' + (tpl.active ? '' : ' row--off') });
+      const next = nextMonth ? `შემდეგი: ${monthLabel(nextMonth)}` : (tpl.active ? '' : 'გამორთულია');
+      const meta = el('div', { class: 'row__meta' }, [
+        payerChip(tpl.account),
+        ...(showCategory && !(cat && cat.name === tpl.name) ? categoryChips(state.categories, tpl.categoryId) : []),
+        tpl.toGeorgia && groupKey !== 'georgia' ? georgiaChip() : null,
+        tpl.type === 'variable' ? el('span', { class: 'chip', text: TYPE_LABELS[tpl.type] }) : null,
+        tpl.cycleMonths > 1 || tpl.oneTime ? el('span', { class: 'chip', text: cycleLabel }) : null,
+        forecastChip(state, tpl),
+        next ? el('span', { text: next }) : null
       ]);
 
       const amount = el('div', { class: 'row__amount tabular-nums' }, [
@@ -209,25 +197,9 @@ export function renderTemplates(root) {
         tpl.currency === 'GEL' ? el('div', { class: 'row__amount-sub tabular-nums', text: `≈ ${formatMoney(gelToEur(tpl.amount, previewRate), 'EUR')}` }) : null
       ]);
 
-      const actions = el('div', { class: 'row__actions' });
-      const toggleBtn = el('button', {
-        class: 'icon-btn',
-        'aria-label': tpl.active ? 'გამორთვა' : 'ჩართვა',
-        text: tpl.active ? '⏸' : '▶'
-      });
-      toggleBtn.addEventListener('click', () => {
-        updateState(draft => {
-          const t = draft.templates.find(x => x.id === tpl.id);
-          t.active = !t.active;
-          return draft;
-        });
-        toast(tpl.active ? 'შაბლონი გამორთულია' : 'შაბლონი ჩართულია');
-        draw();
-      });
-
       const curKey = budgetMonthKey();
       const inCurrent = !!state.months[curKey]?.transactions.some(t => t.templateId === tpl.id);
-      const addMonthBtn = el('button', { class: 'icon-btn', 'aria-label': `${monthLabel(curKey)}-ში დამატება`, title: inCurrent ? `${monthLabel(curKey)}-ში უკვე არის` : `${monthLabel(curKey)}-ში დამატება ახლავე`, text: inCurrent ? '✓' : '＋' });
+      const addMonthBtn = el('button', { type: 'button', class: 'icon-btn icon-btn--sm row__add', 'aria-label': `${monthLabel(curKey)}-ში დამატება`, title: inCurrent ? `${monthLabel(curKey)}-ში უკვე არის` : `${monthLabel(curKey)}-ში დამატება ახლავე`, text: inCurrent ? '✓' : '＋' });
       addMonthBtn.disabled = inCurrent;
       addMonthBtn.addEventListener('click', () => {
         let ok = false;
@@ -236,38 +208,51 @@ export function renderTemplates(root) {
         draw();
       });
 
-      const editBtn = el('button', { class: 'icon-btn', 'aria-label': 'რედაქტირება', text: '✎' });
-      editBtn.addEventListener('click', () => openTemplateForm(tpl, draw));
-
-      const deleteBtn = el('button', { class: 'icon-btn', 'aria-label': 'წაშლა', text: '🗑' });
-      deleteBtn.addEventListener('click', async () => {
-        const ok = await confirmDialog(
-          'შაბლონის წაშლა შეაჩერებს მომავალ თვეებში ხარჯების ავტომატურ დამატებას. უკვე შექმნილი ჩანაწერები უცვლელი დარჩება. წავშალო?',
-          { danger: true, confirmLabel: 'წაშლა' }
-        );
-        if (!ok) return;
-        const copy = JSON.parse(JSON.stringify(tpl));
-        updateState(draft => {
-          draft.templates = draft.templates.filter(x => x.id !== tpl.id);
-          return draft;
-        });
-        undoToast('შაბლონი წაიშალა', () => {
-          updateState(draft => { if (!draft.templates.some(x => x.id === copy.id)) draft.templates.push({ ...copy, _u: undefined }); return draft; });
-          toast('დაბრუნდა ✓');
-          draw();
-        });
-        draw();
-      });
-
-      actions.append(addMonthBtn, toggleBtn, editBtn, deleteBtn);
-      row.append(main, amount, actions);
+      // v25: a tap opens the edit form; "switch off" and "delete" are there
+      const openBtn = tapToOpen(row, () => openTemplateForm(tpl, draw));
+      row.append(
+        el('div', { class: 'row__line' }, [el('div', { class: 'row__name', text: tpl.name }), amount, openBtn]),
+        el('div', { class: 'row__line row__line--sub' }, [meta, el('div', { class: 'row__actions' }, [addMonthBtn])])
+      );
       list.appendChild(row);
     }
   }
 
-  addBtn.addEventListener('click', () => openTemplateForm(null, draw));
+  container.appendChild(renderFab(tx('btn.newTemplate'), () => openTemplateForm(null, draw)));
 
   draw();
+}
+
+/** Switches a template on/off (off = it brings no expenses to new months). */
+function toggleTemplate(tpl, onDone) {
+  updateState(draft => {
+    const t = draft.templates.find(x => x.id === tpl.id);
+    if (t) t.active = !tpl.active;
+    return draft;
+  });
+  toast(tpl.active ? 'შაბლონი გამორთულია' : 'შაბლონი ჩართულია');
+  onDone();
+}
+
+/** Deletes a template after a question, with "↩ undo". Resolves true if it was deleted. */
+async function deleteTemplate(tpl, onDone) {
+  const ok = await confirmDialog(
+    'შაბლონის წაშლა შეაჩერებს მომავალ თვეებში ხარჯების ავტომატურ დამატებას. უკვე შექმნილი ჩანაწერები უცვლელი დარჩება. წავშალო?',
+    { danger: true, confirmLabel: 'წაშლა' }
+  );
+  if (!ok) return false;
+  const copy = JSON.parse(JSON.stringify(getState().templates.find(x => x.id === tpl.id) || tpl));
+  updateState(draft => {
+    draft.templates = draft.templates.filter(x => x.id !== tpl.id);
+    return draft;
+  });
+  undoToast('შაბლონი წაიშალა', () => {
+    updateState(draft => { if (!draft.templates.some(x => x.id === copy.id)) draft.templates.push({ ...copy, _u: undefined }); return draft; });
+    toast('დაბრუნდა ✓');
+    onDone();
+  });
+  onDone();
+  return true;
 }
 
 function openStarterDialog(fileList, onDone) {
@@ -417,21 +402,26 @@ function openTemplateForm(existing, onSaved) {
 
   form.append(
     labeledField('სახელი', nameField),
-    labeledField('კატეგორია', categorySelect),
-    georgiaField,
-    labeledField('ტიპი', typeSelect),
-    typeHint,
-    labeledField('თანხა', amountInput),
-    labeledField('ვალუტა', currencySelect),
+    el('div', { class: 'field-row' }, [labeledField('თანხა', amountInput), labeledField('ვალუტა', currencySelect)]),
     eurPreview,
+    labeledField('კატეგორია', categorySelect),
+    labeledField('ვინ იხდის (ვისი ანგარიშიდან იჭრება)', accountSelect),
     labeledField('პერიოდულობა', cycleSelect),
     dayRow,
     dateRow,
-    labeledField('ვინ იხდის (ვისი ანგარიშიდან იჭრება)', accountSelect),
+    el('div', { class: 'field' }, [el('label', { text: 'ტიპი' }), typeSelect, typeHint]),
+    georgiaField,
     addNowField
   );
 
   const actions = el('div', { class: 'btn-row' });
+  if (isEdit) {
+    const del = el('button', { class: 'btn btn--danger-ghost', type: 'button', text: 'წაშლა' });
+    del.addEventListener('click', async () => { if (await deleteTemplate(existing, onSaved)) whenHistorySettled(() => close()); });
+    const toggle = el('button', { class: 'btn btn--secondary', type: 'button', text: existing.active ? 'გამორთვა' : 'ჩართვა' });
+    toggle.addEventListener('click', () => { close(); toggleTemplate(existing, onSaved); });
+    actions.append(del, toggle);
+  }
   const saveBtn = el('button', { class: 'btn btn--primary', type: 'submit', text: isEdit ? 'შენახვა' : 'დამატება' });
   actions.appendChild(saveBtn);
   form.appendChild(actions);
@@ -439,6 +429,7 @@ function openTemplateForm(existing, onSaved) {
   updatePreview();
 
   const { close } = openModal(form, { title: isEdit ? 'შაბლონის რედაქტირება' : 'ახალი შაბლონი' });
+  if (!isEdit) nameField.focus();
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();

@@ -4,7 +4,7 @@
 // IndexedDB), so updating or clearing this cache never touches it.
 // Still bump CACHE_VERSION on releases — it forces a clean re-download of the app shell.
 
-const CACHE_VERSION = 'family-budget-v24';
+const CACHE_VERSION = 'family-budget-v25';
 const NETWORK_TIMEOUT_MS = 4000;
 
 // Paths are resolved relative to this file's location, so the app works at
@@ -61,9 +61,7 @@ const APP_SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-192.png',
-  './icons/icon-maskable-512.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-maskable-512.png'
 ].map((p) => new URL(p, self.registration.scope).toString());
 
 self.addEventListener('install', (event) => {
