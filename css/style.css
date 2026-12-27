@@ -2070,6 +2070,9 @@ button, .btn, .pay-btn, .filter-btn, .icon-btn, .segmented__btn, .tab-bar__item 
 .tpl-day-input {
   max-width: 110px;
 }
+.field[hidden] {
+  display: none !important;
+}
 
 /* Thread history modal */
 .ai-thread-list {

@@ -428,7 +428,6 @@ function openTemplateForm(existing, onSaved) {
     dayRow,
     dateRow,
     labeledField('ვინ იხდის (ვისი ანგარიშიდან იჭრება)', accountSelect),
-    applyField,
     addNowField
   );
 
