@@ -1,13 +1,16 @@
 // views/dash/savings.js — the one 💰 savings card (v17) and "💸 დანაზოგიდან დავხარჯე" (v18).
 
 import { updateState } from '../../state.js';
-import { computeSavingsOverview, formatMoney, parseAmountInput, savingsCategories, FREE_BUCKET_ID } from '../../calc.js';
-import { spendFromSavings } from '../../actions.js';
+import { computeSavingsOverview, formatMoney, parseAmountInput, savingsCategories, isFromSavings, FREE_BUCKET_ID } from '../../calc.js';
+import { spendFromSavings, transferSavings } from '../../actions.js';
 import { el, openModal, toast, undoToast } from '../../ui.js';
 import { tx, personTag } from '../../texts.js';
 import { payerChip } from '../../components.js';
 import { expanded, markDone } from './shared.js';
-import { categoryCard } from './blocks.js';
+import { openSavingsTransferDialog } from './blocks.js';
+import { change } from './payday.js';
+import { sortEntries } from '../../sorting.js';
+import { entryRow, openTransactionForm } from '../transactions.js';
 import { isOn } from '../../features.js';
 import { goalProgress } from '../../insights.js';
 import { reorderWithin } from '../../order.js';
@@ -15,16 +18,15 @@ import { makeSortable } from '../../sortable.js';
 
 /**
  * 💰 One card for all savings: each saving (whose, short/long term) with plan and what is
- * transferred, totals for short-term, long-term and all. Tap → the separate savings cards with
- * "✓ გადავრიცხე" open below it; tap again → they fold away.
+ * transferred, totals for short-term, long-term and all. v29: each saving has its own "გადარიცხვა"
+ * button, and a tap on it opens its entries right there, inside the same card.
  */
 export function savingsCard(ctx) {
-  const { dash, categories, rerender } = ctx;
+  const { dash, categories, rerender, month, key } = ctx;
   const blocks = dash.buckets.filter(b => b.goalType === 'min');
   if (!blocks.length) return [];
   const so = computeSavingsOverview(ctx.month, categories, ctx.state.months, ctx.key);
-  const open = expanded.has('savings');
-  const card = el('div', { class: 'card stat-card stat-card--wide savings-card card--expandable' });
+  const card = el('div', { class: 'card stat-card stat-card--wide savings-card' });
   card.appendChild(el('div', { class: 'stat-card__label', ...tx('card.savings') }));
   card.appendChild(el('div', { class: 'stat-card__value tabular-nums', text: formatMoney(so.total.planned, 'EUR') }));
   const m0 = (v) => formatMoney(v, 'EUR', 0);
@@ -48,24 +50,43 @@ export function savingsCard(ctx) {
         el('div', { class: 'goal-bar' }, [el('div', { class: 'goal-bar__fill', style: `width:${g.pct}%` })])
       ])];
     }
-    list.appendChild(el('div', { class: 'savings-item' + (done ? ' savings-item--done' : none ? ' savings-item--none' : ''), 'data-sid': r.id, 'data-sscope': 'savings' }, [
+    const id = `sav:${r.id}`;
+    const isOpen = expanded.has(id);
+    const flip = () => { if (isOpen) expanded.delete(id); else expanded.add(id); rerender(); };
+    const more = el('button', { type: 'button', class: 'link-btn savings-item__more', 'aria-expanded': String(isOpen), 'aria-label': `${r.name}: ჩანაწერები`, text: isOpen ? '▴' : '▾' });
+    more.addEventListener('click', (e) => { e.stopPropagation(); flip(); });
+    const pay = none ? null : el('button', { type: 'button', class: 'pay-btn' + (done ? ' pay-btn--done' : ''), text: done ? '✓ გადარიცხულია' : '○ გადარიცხვა' });
+    if (pay) pay.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!done) openSavingsTransferDialog({ id: r.id, name: r.name, one: true }, ctx);
+      else change(d => transferSavings(d, key, { categoryIds: [r.id], done: false }), '', rerender);
+    });
+    const item = el('div', { class: 'savings-item' + (done ? ' savings-item--done' : none ? ' savings-item--none' : ''), 'data-sid': r.id, 'data-sscope': 'savings' }, [
       el('div', { class: 'row__line' }, [
         el('span', { class: 'savings-item__icon', text: done ? '✓' : none ? '0' : '⏳' }),
         el('div', { class: 'row__name', title: r.name, text: r.name }),
-        goalBox && !goalBox[1] ? goalBox[0] : null
+        goalBox && !goalBox[1] ? goalBox[0] : null,
+        more
       ]),
       el('div', { class: 'row__line savings-item__line' }, [
         el('span', { class: 'row__meta' }, [payerChip(r.owner)]),
         // the term is not repeated when the name already says it
         el('span', { class: 'row__note', text: r.name.includes(TERM[r.term]) ? '' : TERM[r.term] || '' }),
-        el('span', { class: 'row__amount tabular-nums', text: `${m0(r.done)} / ${m0(r.planned)}` })
+        el('span', { class: 'row__amount tabular-nums', text: `${m0(r.done)} / ${m0(r.planned)}` }),
+        pay
       ]),
       r.balance !== null || r.withdrawn > 0.004 ? el('div', { class: 'fact-line tabular-nums' }, [
         el('span', { text: r.balance !== null ? `ნაშთი სულ ${m0(r.balance)}` : '' }),
         r.withdrawn > 0.004 ? el('span', { text: `💸 დაიხარჯა ${m0(r.withdrawn)}` }) : null
       ]) : null,
-      goalBox ? goalBox[1] : null
-    ]));
+      goalBox ? goalBox[1] : null,
+      isOpen ? savingEntries(r, ctx) : null
+    ]);
+    item.addEventListener('click', (e) => {
+      if (document.body.classList.contains('text-edit-mode') || e.target.closest('button, input, select, a, label, .savings-item__box')) return;
+      flip();
+    });
+    list.appendChild(item);
   });
   card.appendChild(makeSortable(list, (scope, sids) => {
     updateState(d => { d.settings.categoryOrder = reorderWithin(d.categories.map(c => c.id), sids); return d; });
@@ -85,19 +106,20 @@ export function savingsCard(ctx) {
     row('ჯამში', so.total, 'savings-totals__all')
   ].filter(Boolean)));
   card.appendChild(totals);
-  const toggle = () => { if (expanded.has('savings')) expanded.delete('savings'); else expanded.add('savings'); rerender(); };
-  const btn = el('button', { type: 'button', class: 'card-expand', 'aria-expanded': String(open), text: open ? '▲ დაკეცვა' : `▼ ${blocks.length} ბარათი — გადარიცხვა / რედაქტირება` });
-  btn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
-  card.addEventListener('click', (e) => {
-    if (document.body.classList.contains('text-edit-mode')) return;
-    if (e.target.closest('button, input, select, a, label')) return;
-    toggle();
-  });
-  card.appendChild(btn);
   if (so.total.planned + so.total.done > 0.004 && so.items.every(r => r.open <= 0.5)) markDone(card, 'ყველაფერი გადარიცხულია');
-  if (!open) return card;
-  const subCards = blocks.map(b => { const c = categoryCard(b, ctx); c.classList.add('savings-sub'); return c; });
-  return [card, ...subCards];
+  void month;
+  return card;
+}
+
+/** The entries of one saving this month (transfers and what was spent from it), inside its row. */
+function savingEntries(r, ctx) {
+  const { month, key, categories, rerender, state } = ctx;
+  const txns = sortEntries(month.transactions.filter(t => (t.categoryId === r.id && !isFromSavings(t)) || (isFromSavings(t) && t.fromSavings === r.id)), state, key);
+  const add = el('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: '+ ახალი ჩანაწერი' });
+  add.addEventListener('click', () => openTransactionForm(null, key, rerender, { categoryId: r.id, account: r.owner }));
+  return el('div', { class: 'savings-item__box' }, [
+    txns.length ? el('div', { class: 'card-list' }, txns.map(t => entryRow(t, month, key, categories, rerender))) : el('div', { class: 'card__sub', text: 'ამ თვეში ჩანაწერი არ არის.' }), add
+  ]);
 }
 
 /** 🎯 Goal of a saving: amount and (optional) month to reach it by. Empty amount = no goal. */

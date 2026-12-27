@@ -6,7 +6,8 @@ import { el, infoTip } from '../../ui.js';
 import { tx } from '../../texts.js';
 import { entryRow, openTransactionForm, saveEntryOrder } from '../transactions.js';
 import { navigate } from '../../app.js';
-import { arrangeEntries, entryKey } from '../../order.js';
+import { entryKey } from '../../order.js';
+import { sortEntries, sortSelect, sortMode } from '../../sorting.js';
 import { makeSortable } from '../../sortable.js';
 
 /** Which expandable cards are open (kept while the app runs, so a redraw keeps them open). */
@@ -72,7 +73,9 @@ export function markDone(card, text) {
  */
 export function attachDetails(card, id, ctx, filterFn, preset = null) {
   const { month, key, rerender } = ctx;
-  const txns = arrangeEntries(month.transactions.filter(filterFn), ctx.state.months, key).sort((a, b) => a.paid - b.paid);
+  const txns = sortEntries(month.transactions.filter(filterFn), ctx.state, key);
+  const own = sortMode() === 'own';
+  if (own) txns.sort((a, b) => a.paid - b.paid); // what is still open comes first
   const open = expanded.has(id);
   card.classList.add('card--expandable');
   const toggle = () => { if (expanded.has(id)) expanded.delete(id); else expanded.add(id); rerender(); };
@@ -88,8 +91,9 @@ export function attachDetails(card, id, ctx, filterFn, preset = null) {
 
   const box = el('div', { class: 'card-details' });
   if (!txns.length) box.appendChild(el('div', { class: 'card__sub', text: 'ამ თვეში ჩანაწერი არ არის.' }));
+  if (txns.length > 1) box.appendChild(el('div', { class: 'sort-line' }, [sortSelect(rerender)]));
   // the same own order as on the expenses page, draggable here too (open and paid ones apart)
-  const rows = txns.map(tr => entryRow(tr, month, key, ctx.categories, rerender, { sort: { id: entryKey(tr), scope: `${id}:${tr.paid ? 'paid' : 'open'}` } }));
+  const rows = txns.map(tr => entryRow(tr, month, key, ctx.categories, rerender, { sort: { id: entryKey(tr), scope: `${id}:${own && tr.paid ? 'paid' : 'open'}` } }));
   box.appendChild(makeSortable(el('div', { class: 'card-list' }, rows), (scope, sids) => { saveEntryOrder(key, sids); rerender(); }));
   const actions = el('div', { class: 'btn-row card-details__actions' });
   if (preset) {

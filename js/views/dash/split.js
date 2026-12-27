@@ -3,12 +3,13 @@
 import { computeSalarySplit, formatMoney, formatPercent, savingsCategories } from '../../calc.js';
 import { el } from '../../ui.js';
 import { tx, personName } from '../../texts.js';
-import { getUiPref, setUiPref } from '../../monthNav.js';
+import { paydaySteps } from '../../insights.js';
+import { splitTabs, splitView } from './payday.js';
 import { cardHead } from './shared.js';
 
 export function splitCard({ month, categories, settings, rerender }) {
   const card = el('div', { class: 'card stat-card stat-card--wide split-card' });
-  const view = getUiPref('splitView') === 'half' || getUiPref('splitView') === 'full' ? 'full' : 'keep';
+  const view = splitView();
   const tipText = view === 'keep'
     ? 'თითოეულის ანგარიშიდან ჩამოსაჭრელი გადასახადები იქვე რჩება, დანარჩენი ნახევარი კი საერთოზე ირიცხება — წინ და უკან გადარიცხვა აღარ სჭირდება.'
     : 'ორივე მთელ ნახევარს რიცხავს საერთოზე; შემდეგ საერთოდან უკან ბრუნდება ის თანხა, რაც პირადი ანგარიშიდან იჭრება.';
@@ -22,13 +23,7 @@ export function splitCard({ month, categories, settings, rerender }) {
   const sp = computeSalarySplit(month, categories, settings, { mode: 'equal', keepDebits: view === 'keep' });
   const m0 = (v) => formatMoney(v, 'EUR', 0);
 
-  const tabs = el('div', { class: 'segmented split-tabs', role: 'tablist' });
-  [['keep', 'split.tabKeep'], ['full', 'split.tabFull']].forEach(([k, tkey]) => {
-    const b = el('button', { type: 'button', class: 'segmented__btn', 'aria-pressed': String(view === k), ...tx(tkey) });
-    b.addEventListener('click', () => { setUiPref('splitView', k); rerender(); });
-    tabs.appendChild(b);
-  });
-  card.appendChild(tabs);
+  card.appendChild(splitTabs(rerender));
 
   const P = sp.persons;
   const table = el('table', { class: 'split-table tabular-nums' });
@@ -39,12 +34,18 @@ export function splitCard({ month, categories, settings, rerender }) {
     const cell = (v) => el('td', { class: (opts.strong ? 'split-table__strong' : '') + (v < -0.5 ? ' text-danger' : ''), text: m0(v) });
     return el('tr', { class: opts.cls || '' }, [el('th', { scope: 'row', ...tx(labelKey) }), cell(g), cell(n)]);
   };
+  // the same money per bank, under the line of the personal accounts
+  const debits = paydaySteps(month, categories, settings, view === 'keep').map(p => p.steps.find(s => s.id === 'debits'));
+  const names = debits.some(s => s && s.banks.length > 1) ? [...new Set(debits.flatMap(s => (s ? s.banks.map(b => b.bank.name) : [])))] : [];
+  const bankRows = names.map(n => el('tr', { class: 'split-table__bank' }, [el('th', { scope: 'row', 'data-noedit': '', text: n }),
+    ...debits.map(s => { const b = s && s.banks.find(x => x.bank.name === n); return el('td', { text: b ? m0(b.amount) : '—' }); })]));
   table.appendChild(el('tbody', {}, [
     row('split.income', 'income', { cls: 'split-table__income' }),
     row('split.toShared', 'toShared', { strong: true, cls: 'split-table__main' }),
     view === 'keep'
       ? row('split.keep', 'keepForDebits', { hideIfZero: true })
       : row('split.back', 'backFromShared', { hideIfZero: true }),
+    ...bankRows,
     row('split.savings', 'savings', { hideIfZero: !savingsCategories(categories).length }),
     row('split.free', 'free', { strong: true })
   ].filter(Boolean)));

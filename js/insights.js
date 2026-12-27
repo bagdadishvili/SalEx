@@ -2,8 +2,9 @@
 // calendar, bank-balance check, reserve for rare bills, savings goals, variable-bill forecast,
 // category trends, exchange-rate impact and "what if". No DOM, no state changes.
 
+import { banksOf, bankOf } from './banks.js';
 import {
-  computeSalarySplit, computeRemaining, savingsCategories, planFor, familyOf, targetEur, totalIncome, topIdOf, txnPaidEur, txnPlannedEur,
+  computeSavingsOverview, isGeorgia, computeSalarySplit, computeRemaining, savingsCategories, planFor, familyOf, targetEur, totalIncome, topIdOf, txnPaidEur, txnPlannedEur, txnRemainingEur,
   isEnvelope, isExtra, isFromSavings, isSavingsTxn, isTwoStep, gelToEur, isTemplateDueInMonth, FREE_BUCKET_ID
 } from './calc.js';
 
@@ -24,25 +25,59 @@ const isBill = (t) => !isEnvelope(t) && !isExtra(t) && !isFromSavings(t);
 
 /**
  * What each person moves after the salary: to the shared account, to savings, and the money for
- * the bills debited from their own account (two-step bills). done = month.payday[p][step] dates.
- * The savings step stays with 0 € too (v27) — there is just nothing to do in it.
+ * the bills debited from their own account (two-step bills). The savings step stays with 0 € too (v27).
+ * v29: "savings" and "debits" are done when the entries themselves say so (so this list, the savings
+ * card and the expenses can never disagree); only "toShared" is a tick of its own (month.payday).
+ * debits.banks = the same money per bank, when the person has banks set up.
  */
 export function paydaySteps(month, categories, settings, keepDebits = true) {
   const sp = computeSalarySplit(month, categories, settings, { mode: 'equal', keepDebits });
   const done = month.payday || {};
   const saves = new Set(savingsCategories(categories).map(c => c.owner || 'shared'));
+  const so = computeSavingsOverview(month, categories).items;
+  const flag = (p, s) => !!(done[p] && done[p][s]);
+  const eur = (t) => txnPlannedEur(t, month.exchangeRate);
   return ['giorgi', 'nino'].map(p => {
     const P = sp.persons[p];
     const own = month.transactions.filter(t => t.account === p && isTwoStep(t, categories));
     const ownOpen = own.filter(t => !t.paid && !t.transferredAt);
+    const saved = so.filter(r => r.owner === p).every(r => r.open <= 0.5)
+      && (so.filter(r => r.owner === 'shared').every(r => r.open <= 0.5) || flag(p, 'savings'));
+    const part = (list) => ({ amount: list.reduce((s, t) => s + eur(t), 0), open: list.filter(t => !t.paid && !t.transferredAt).length, locked: list.every(t => t.paid) });
+    const banks = banksOf(settings, p).map(bank => ({ bank, ...part(own.filter(t => bankOf(t, settings).id === bank.id)) }))
+      .filter(b => b.amount > 0.004).map(b => ({ ...b, done: !b.open }));
     const steps = [
-      { id: 'toShared', amount: P.toShared },
-      { id: 'savings', amount: P.savings, show: saves.has(p) || saves.has('shared'), auto: P.savings <= 0.5 },
-      { id: 'debits', amount: own.reduce((s, t) => s + txnPlannedEur(t, month.exchangeRate), 0), open: ownOpen.length, auto: own.length > 0 && !ownOpen.length }
-    ].filter(s => s.amount > 0.5 || s.show)
-      .map(s => ({ ...s, done: !!(done[p] && done[p][s.id]) || !!s.auto }));
+      { id: 'toShared', amount: P.toShared, done: flag(p, 'toShared') },
+      { id: 'savings', amount: P.savings, show: saves.has(p) || saves.has('shared'), auto: P.savings <= 0.5, done: P.savings <= 0.5 || saved },
+      { id: 'debits', ...part(own), auto: own.length > 0 && own.every(t => t.paid), done: own.length > 0 && !ownOpen.length, banks }
+    ].filter(s => Math.abs(s.amount) > 0.5 || s.show);
     return { person: p, steps, allDone: steps.every(s => s.done) };
   });
+}
+
+/** What has to be left on the shared account after the salary-day transfers, and what is in it. */
+export function sharedNeeds(month, categories) {
+  const eur = (t) => txnPlannedEur(t, month.exchangeRate);
+  const own = month.transactions.filter(t => (t.account || 'shared') === 'shared' && !isExtra(t) && !isFromSavings(t)
+    && !isSavingsTxn(t, categories) && ![null, FREE_BUCKET_ID].includes(topIdOf(categories, t.categoryId)));
+  const sum = (list) => list.reduce((s, t) => s + eur(t), 0);
+  const georgia = own.filter(t => !isEnvelope(t) && isGeorgia(t, categories));
+  return {
+    total: sum(own), envelopes: own.filter(isEnvelope).map(t => ({ name: t.name, amount: eur(t) })),
+    georgia: sum(georgia), bills: sum(own.filter(t => !isEnvelope(t) && !georgia.includes(t)))
+  };
+}
+
+/** 📤 Everything to send to Georgia this month: ₾, € and the bank's transfer fee. */
+export function georgiaTransfer(month, categories) {
+  const all = month.transactions.filter(t => isGeorgia(t, categories) && !isEnvelope(t) && !isExtra(t) && !isFromSavings(t));
+  const fees = all.filter(t => t.transferFee), items = all.filter(t => !t.transferFee);
+  const eur = (t) => (t.paid ? txnPaidEur(t, month.exchangeRate) : txnPlannedEur(t, month.exchangeRate));
+  return {
+    items, fees, open: items.filter(t => !t.paid),
+    gel: items.filter(t => t.currency === 'GEL').reduce((s, t) => s + (t.amountPlanned || 0), 0),
+    eur: items.reduce((s, t) => s + eur(t), 0), fee: fees.reduce((s, t) => s + eur(t), 0)
+  };
 }
 
 // ---------------- 📅 debit calendar ----------------
@@ -64,11 +99,27 @@ export function calendarItems(month, categories, todayIso, horizonDays = 10) {
 
 // ---------------- 🏦 bank balance check ----------------
 
-/** Per account: the real balance typed in, what still leaves the account this month, what stays. */
-export function bankCheck(month, categories) {
+/**
+ * Per account: the real balance typed in, what is still to be paid from it this month, what stays.
+ * v29: a person with several banks gets one row per bank. month.bank[person] = { amount, at, parts:
+ * { bankId: amount } }; `amount` (the sum) exists only when every part is typed in.
+ */
+export function bankCheck(month, categories, settings = null) {
   const rem = computeRemaining(month, categories, null);
   const bank = month.bank || {};
-  return ['shared', 'giorgi', 'nino'].map(a => {
+  return ['shared', 'giorgi', 'nino'].flatMap(a => {
+    const banks = banksOf(settings, a);
+    if (banks.length > 1) {
+      const parts = (bank[a] && bank[a].parts) || {};
+      const own = banks.map(b => ({ b, toGo: month.transactions.filter(t => t.account === a && bankOf(t, settings).id === b.id)
+        .reduce((s, t) => s + txnRemainingEur(t, month.exchangeRate, month.transactions), 0) }));
+      // savings that have no entry yet leave from the main bank
+      own[0].toGo += Math.max(0, (rem.byAccount[a] || 0) - own.reduce((s, x) => s + x.toGo, 0));
+      return own.map(({ b, toGo }) => {
+        const v = typeof parts[b.id] === 'number' ? parts[b.id] : null;
+        return { account: a, bank: b, balance: v, at: v === null ? null : bank[a].at, toGo, after: v === null ? null : v - toGo };
+      });
+    }
     const entered = bank[a] && typeof bank[a].amount === 'number' ? bank[a] : null;
     const toGo = rem.byAccount[a] || 0;
     return { account: a, balance: entered ? entered.amount : null, at: entered ? entered.at : null, toGo, after: entered ? entered.amount - toGo : null };

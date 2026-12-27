@@ -1,4 +1,5 @@
 /* SalEx v28 — shared switch, privacy cover, Daily layout */
+:root { --sx-leaf:var(--accent-text);--sx-soft:var(--accent-soft) }
 .app-header__row { gap:4px; max-width:1100px; margin:auto }
 .app-header__title { flex:1; min-width:0; font-size:clamp(.85rem,4vw,1.08rem) }
 .sx-icon { width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round }
@@ -9,11 +10,8 @@
 .sx-switch { padding:0 10px;font-size:.79rem;font-weight:700;background:var(--surface);border:1px solid var(--border) }
 .sx-switch .sx-icon {width:17px}
 .sx-tool {width:44px;color:var(--text);flex:none}
-.sx-nav,.sx-cover,.sx-chat,.sx-daily .tab-bar,.sx-daily .dash-sections,.sx-daily .dashboard-view>.fab,.sx-daily .transactions-view>.fab,.sx-daily .dashboard-view:has(.sx-stack) .dash-customize {display:none}
+.sx-nav,.sx-chat,.sx-daily .tab-bar,.sx-daily .dash-sections,.sx-daily .dashboard-view>.fab,.sx-daily .transactions-view>.fab,.sx-daily .dashboard-view:has(.sx-stack) .dash-customize {display:none}
 .sx-daily .sx-chat {display:inline-flex}
-.sx-private #app,.sx-private #toast-root,.sx-private #modal-root {visibility:hidden!important}
-.sx-private .sx-cover {position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:var(--bg)}
-.sx-veil-amount {font-size:2rem;font-weight:700}
 .sx-daily {--tab-bar-h:72px;--radius:20px;--sx-leaf:#047961;--sx-soft:#e3f5ef;--bg:#f1f5f5;--border:#dae4e4;--text:#142f36;--text-muted:#536971}
 [data-theme=dark] .sx-daily {--bg:#081719;--border:#274043;--sx-leaf:#73e8c2;--sx-soft:#143b35;--text:#e9f4f3;--text-muted:#9cbbbe;--surface:#102628;--surface-2:#1b3336;--surface-3:#2c4347}
 .sx-daily .sx-switch {color:var(--sx-leaf)}
@@ -87,7 +85,7 @@
 .sx-card .card-list .row__actions {max-width:100%}
 .sx-daily .app-header__title {font-size:0}
 .sx-daily .app-header__title:before {content:"SalEx";color:var(--sx-leaf);font-weight:700;font-size:1.28rem;letter-spacing:-.05em}
-.sx-daily .month-nav .icon-btn,.sx-daily .month-nav .undo-btn {color:var(--sx-leaf)}
+.sx-daily .month-nav .icon-btn,.sx-daily .undo-btn:not(:disabled) {color:var(--sx-leaf)}
 .sx-daily .sx-people .sx-number {font-size:.97rem}
 .sx-card .sx-fold[open]>.sx-people {margin-bottom:0}
 .sx-card .sx-form .btn {white-space:normal}

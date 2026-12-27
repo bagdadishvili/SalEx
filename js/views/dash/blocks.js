@@ -8,6 +8,8 @@ import {
 } from '../../calc.js';
 import { el, openModal, toast, undoToast, formatDate } from '../../ui.js';
 import { tx, personTag } from '../../texts.js';
+import { georgiaTransfer } from '../../insights.js';
+import { openGeorgiaDialog } from './payday.js';
 import { statCard, markDone, attachDetails } from './shared.js';
 
 /** Fixed payments only (food/fuel budgets and savings have their own cards). */
@@ -44,16 +46,20 @@ export function dueCard(ctx) {
 
 export function georgiaCard(ctx) {
   const { dash, categories, month } = ctx;
+  const geo = georgiaTransfer(month, categories);
   const pct = dash.georgia.plannedEur > 0 ? Math.min(100, (dash.georgia.actualEur / dash.georgia.plannedEur) * 100) : 0;
   const card = statCard({
     labelKey: 'card.georgia',
     value: formatMoney(dash.georgia.plannedEur, 'EUR'),
-    sub: `${formatMoney(dash.georgia.plannedGel, 'GEL')} · გადახდილია ${formatMoney(dash.georgia.actualEur, 'EUR')} · ${formatPercent(dash.georgia.pct)} შემოსავლიდან`,
+    sub: `${formatMoney(dash.georgia.plannedGel, 'GEL')}${geo.fee > 0 ? ` · საკომისიო ${formatMoney(geo.fee, 'EUR')}` : ''} · გადახდილია ${formatMoney(dash.georgia.actualEur, 'EUR')} · ${formatPercent(dash.georgia.pct)} შემოსავლიდან`,
     pct,
     color: '#d97706'
   });
   const items = month.transactions.filter(tr => isGeorgia(tr, categories) && !isExtra(tr));
   if (items.length && items.every(tr => tr.paid)) markDone(card, 'ყველაფერი გადარიცხულია');
+  const go = el('button', { type: 'button', class: 'btn btn--secondary btn--sm', text: '📤 გადარიცხვა და საკომისიო' });
+  go.addEventListener('click', (e) => { e.stopPropagation(); openGeorgiaDialog(ctx); });
+  card.appendChild(el('div', { class: 'btn-row' }, [go]));
   const essentials = categories.find(c => c.id === 'cat_essentials');
   return attachDetails(card, 'georgia', ctx, (tr) => isGeorgia(tr, categories), { toGeorgia: true, categoryId: essentials ? essentials.id : undefined });
 }
@@ -118,7 +124,7 @@ export function openSavingsTransferDialog(b, ctx) {
   const { month, key, categories, rerender } = ctx;
   const rate = month.exchangeRate;
   const T = (month.income?.giorgi || 0) + (month.income?.nino || 0);
-  const rows = familyOf(categories, b).map(c => {
+  const rows = (b.one ? categories.filter(c => c.id === b.id) : familyOf(categories, b)).map(c => {
     const target = targetEur(c, T);
     const inCat = month.transactions.filter(t => t.categoryId === c.id && !isEnvelope(t) && !isExtra(t) && !isFromSavings(t));
     const done = inCat.reduce((acc, t) => acc + txnPaidEur(t, rate), 0);

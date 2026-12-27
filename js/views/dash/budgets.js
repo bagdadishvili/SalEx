@@ -13,6 +13,8 @@ import { entryRow, saveEntryOrder } from '../transactions.js';
 import { arrangeEntries, entryKey } from '../../order.js';
 import { makeSortable } from '../../sortable.js';
 import { expanded, progressBar, cardHead } from './shared.js';
+import { sortEntries, sortSelect, sortMode } from '../../sorting.js';
+import { pace } from '../../outlook.js';
 import { guard } from '../../dailyKit.js';
 
 export function envelopesCard({ month, key, rerender }) {
@@ -43,6 +45,9 @@ export function envelopesCard({ month, key, rerender }) {
     const subParts = [];
     if (perDay) subParts.push(perDay.replace(/^\s*·\s*/, ''));
     if (extrasFromIt > 0) subParts.push(`🧺 ${formatMoney(extrasFromIt, t.currency, 0)}`);
+    // from the "new view": at this speed the money will not last until the next salary
+    const speed = !t.paid && key === budgetMonthKey() ? pace(getState(), key, t) : null;
+    const warn = speed && speed.risk === 'warn' ? `ამ ტემპით დაგაკლდება ≈ ${formatMoney(speed.estimate - speed.plan, t.currency, 0)}` : '';
     list.appendChild(el('div', { class: 'envelope-row' + (t.paid ? ' envelope-row--closed' : ''), 'data-sid': entryKey(t), 'data-sscope': 'env' }, [
       el('div', { class: 'envelope-row__main' }, [
         el('div', { class: 'envelope-row__top' }, [
@@ -51,6 +56,7 @@ export function envelopesCard({ month, key, rerender }) {
         ]),
         progressBar(pct, left < -0.004 ? 'var(--danger)' : undefined),
         subParts.length ? el('div', { class: 'stat-card__sub tabular-nums', text: subParts.join(' · ') }) : null,
+        warn ? el('div', { class: 'stat-card__sub tabular-nums text-danger', text: warn }) : null,
         (t.moves || []).length ? el('div', { class: 'stat-card__sub tabular-nums', text: (t.moves || []).map(mv => {
           const other = envs.find(x => x.id === mv.other);
           return mv.amount < 0 ? `⇄ ${formatMoney(-mv.amount, t.currency, 0)} → ${other ? other.name : '?'}` : `⇄ +${formatMoney(mv.amount, t.currency, 0)} ← ${other ? other.name : '?'}`;
@@ -213,8 +219,10 @@ export function extrasCard(ctx) {
   toggle.addEventListener('click', (e) => { e.stopPropagation(); if (open) expanded.delete('extras'); else expanded.add('extras'); rerender(); });
   card.appendChild(toggle);
   if (!open) return card;
+  if (extras.length > 1) card.appendChild(el('div', { class: 'sort-line' }, [sortSelect(rerender)]));
   const list = el('div', { class: 'card-list' });
-  extras.forEach(x => {
+  // without a choice: the newest purchase first
+  (sortMode() === 'own' ? extras : sortEntries(extras, ctx.state, key)).forEach(x => {
     const fromSav = isFromSavings(x);
     const env = !fromSav ? envs.find(e => e.id === x.fromEnvelope) : null;
     const savCat = fromSav ? categories.find(c => c.id === x.fromSavings) : null;

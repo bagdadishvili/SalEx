@@ -14,7 +14,7 @@ import { renderTemplates } from './views/templates.js';
 import { renderCategories } from './views/categories.js';
 import { renderSettings } from './views/settings.js';
 import { renderAssistant } from './views/assistant.js';
-import { undoButton, setUndoRedraw } from './undo.js';
+import { undoButtons, setUndoRedraw } from './undo.js';
 import { installSwitch, showSwitch } from './views/daily.js';
 import { setActivityLabel } from './state.js';
 import { shortLabel } from './describe.js';
@@ -334,7 +334,7 @@ function init() {
   installTextEditing(askNewText, rerender);
   // "↩" on the pages without a month bar (the bar has its own)
   setUndoRedraw(() => { applyAppearance(); rerender(); });
-  document.querySelector('.app-header__row')?.insertBefore(undoButton(), document.getElementById('sync-dot'));
+  document.querySelector('.app-header__row')?.insertBefore(undoButtons(), document.getElementById('sync-dot'));
   const editBar = el('div', { class: 'text-edit-bar', hidden: 'true', 'data-noedit': '' }, [
     el('span', { text: '✎ რედაქტირების რეჟიმი — შეეხე ნებისმიერ მონიშნულ ტექსტს' }),
     el('button', { type: 'button', class: 'btn btn--primary btn--sm', text: 'დასრულება' })
@@ -401,7 +401,7 @@ function askNewText(key, current, def) {
 }
 
 /** Shown in Settings; bump together with CACHE_VERSION in sw.js. */
-export const APP_VERSION = '28';
+export const APP_VERSION = '29';
 
 export { applyAppearance };
 

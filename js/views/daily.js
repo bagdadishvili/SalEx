@@ -37,7 +37,7 @@ function unseen(){
   const mine=ownEvents(), read=new Set(getUiPref('readActivity',[]));
   return (getState().activity || []).filter(r=>!mine.has(r.id) && !read.has(r.id));
 }
-function historyDialog(){
+export function historyDialog(){
   const events=getState().activity || [], ids=new Set(unseen().map(x=>x.id));
   const box=div('sx-review',note('ბოლო 120 ცვლილება · ავტორი მითითებულია მოწყობილობის სახელით. ისტორია იწყება v28-იდან.'));
   if(!events.length) box.append(note('ცვლილებები ჯერ არ არის.'));
@@ -102,17 +102,7 @@ export function installSwitch(){
   toggle.id='sx-switch';
   const chat=button('',()=>navigate('assistant'),'sx-tool sx-chat');
   chat.setAttribute('aria-label','ასისტენტი');chat.append(icon('chat'));
-  const veil=button('',()=>mask(!document.body.classList.contains('sx-private')),'sx-tool');
-  veil.append(icon('eye'));veil.setAttribute('aria-label','თანხების დამალვა');
-  const cover=div('sx-cover',icon('savings'),txt('•••• €','sx-veil-amount'),txt('თანხები დამალულია'),button('ჩვენება',()=>mask(false)));
-  document.body.append(cover);
-  function mask(on){
-    document.body.classList.toggle('sx-private',on);
-    setUiPref('privacy',on);
-    for(const id of ['app','toast-root','modal-root']){const node=document.getElementById(id);if(node)node.inert=on;}
-    if(on)cover.querySelector('button').focus();
-  }
-  head.append(toggle,veil,chat);mask(getUiPref('privacy',false));
+  head.append(toggle,chat);
   const bar=el('nav',{class:'sx-nav','aria-label':'სწრაფი მენიუ',id:'sx-nav'});
   for(const [name,label,fn] of [['home','მთავარი',()=>section('main')],['card','ხარჯები',goExpenses],['plus','დამატება',quickAdd],['chart','ანალიზი',()=>section('analysis')],['more','მეტი',more]]){
     const b=button(label,fn,'sx-nav-btn');b.dataset.sx=name;b.prepend(icon(name));bar.append(b);
@@ -222,7 +212,7 @@ export function dailyHome(ctx){
   top.append(dailyBudgets(ctx));
   return [top,div('sx-stack',todayPanel(ctx),button('ფული და ანგარიშები',()=>section('money')),button('ყველა ბარათი',()=>section('all')))];
 }
-function ledgerCard(ctx){
+export function ledgerCard(ctx){
   const {month,key,state,categories,rerender:refresh}=ctx, s=savingsLedger(state,key);
   const items=div('card-list');
   for(const t of s.entries)items.append(entryRow(t,month,key,categories,refresh));
@@ -230,7 +220,7 @@ function ledgerCard(ctx){
     line('გამოვიტანეთ',euro(s.withdrawals)),line('ცვლილება',euro(s.net),s.net<0?'text-danger':'text-success'),
     line('თვის ბოლოს',euro(s.closing),'sx-sum'),s.entries.length?fold('გადარიცხვები და ხარჯები',items):null);
 }
-function forecastCard(ctx){
+export function forecastCard(ctx){
   const rows=projection(ctx.state,ctx.key), max=Math.max(...rows.map(r=>r.costs)), top=rows.find(r=>r.costs===max);
   const chart=card(t('daily.outlook'),note('არჩეული თვიდან · არსებული გეგმით, შაბლონებითა და ჩაწერილი კურსით. ცვლად ხარჯზე გამოიყენება ბოლო გადახდების საშუალო.'),
     line('ყველაზე დიდი ხარჯი · '+monthLabel(top.key),euro(top.costs)),

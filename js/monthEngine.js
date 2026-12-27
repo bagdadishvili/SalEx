@@ -77,6 +77,8 @@ export function txnFromTemplate(tpl, key, { fresh = false } = {}) {
     // Generated = derived data: an old stamp, so a deletion on another device wins.
     _u: fresh ? undefined : EPOCH
   };
+  if (tpl.bank) t.bank = tpl.bank;
+  if (tpl.transferFee) t.transferFee = true;
   if (tpl.type === 'envelope') { t.kind = 'envelope'; t.spends = []; if (tpl.dailyHint === false) t.dailyHint = false; }
   if (t._u === undefined) delete t._u;
   return t;

@@ -1,7 +1,7 @@
 // views/templates.js — Templates CRUD per master-prompt §5.3.
 
 import { getState, updateState } from '../state.js';
-import { isTemplateDueInMonth, gelToEur, formatMoney, parseAmountInput } from '../calc.js';
+import { isTwoStep, isTemplateDueInMonth, gelToEur, formatMoney, parseAmountInput } from '../calc.js';
 import { parseTemplatePack, addStarterTemplates } from '../starterPack.js';
 import { el, openModal, confirmDialog, toast, undoToast, infoTip, whenHistorySettled } from '../ui.js';
 import { budgetMonthKey } from '../state.js';
@@ -15,6 +15,8 @@ import { isOn } from '../features.js';
 import { forecastTemplate } from '../insights.js';
 import { reorderWithin } from '../order.js';
 import { makeSortable } from '../sortable.js';
+import { bankLabel } from '../banks.js';
+import { bankField } from './dash/payday.js';
 import { renderFab, listRow, TEMPLATE_GROUPS, groupOfTemplate, categoryOptions, PAYER_LABELS } from '../components.js';
 
 const TYPE_LABELS = { fixed: 'ფიქსირებული', variable: 'ცვლადი', envelope: '🛒 ყოველდღიური ბიუჯეტი' };
@@ -214,7 +216,7 @@ export function renderTemplates(root) {
         name: tpl.name, color: cat?.color, colorTitle: cat?.name,
         amount: formatMoney(tpl.amount, tpl.currency),
         date, dateTitle: nextMonth ? `შემდეგი: ${monthLabel(nextMonth)}` : null,
-        payer: tpl.account, note, noteTitle: forecast ? forecast.title : null,
+        payer: tpl.account, bank: isTwoStep(tpl, state.categories) ? bankLabel(tpl, state.settings) : '', note, noteTitle: forecast ? forecast.title : null,
         action: addMonthBtn, open: () => openTemplateForm(tpl, draw), cls: tpl.active ? '' : 'row--off',
         sort: groupKey ? { id: tpl.id, scope: `tpl:${groupKey}` } : null
       }));
@@ -314,6 +316,7 @@ function openTemplateForm(existing, onSaved) {
 
   const accountSelect = el('select', {}, Object.entries(PAYER_LABELS).map(([v, t]) => el('option', { value: v, text: v === 'shared' ? 'საერთო ანგარიში' : t })));
   accountSelect.value = existing?.account || 'shared';
+  const bank = bankField(accountSelect, existing);
 
   const amountInput = fieldInputRaw('text', (existing?.amount ?? 0).toFixed(2).replace('.', ','));
   const currencySelect = el('select', {}, [
@@ -409,6 +412,7 @@ function openTemplateForm(existing, onSaved) {
     eurPreview,
     labeledField('კატეგორია', categorySelect),
     labeledField('ვინ იხდის (ვისი ანგარიშიდან იჭრება)', accountSelect),
+    bank.field,
     labeledField('პერიოდულობა', cycleSelect),
     dayRow,
     dateRow,
@@ -466,7 +470,8 @@ function openTemplateForm(existing, onSaved) {
           amount, currency: currencySelect.value, cycleMonths,
           firstDueDate: resolvedFirstDue, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, oneTime
         });
-        changedFields = ['name', 'categoryId', 'type', 'amount', 'currency', 'account', 'toGeorgia', 'firstDueDate'].filter(k => was[k] !== t[k]);
+        bank.apply(t);
+        changedFields = ['bank', 'name', 'categoryId', 'type', 'amount', 'currency', 'account', 'toGeorgia', 'firstDueDate'].filter(k => was[k] !== t[k]);
       } else {
         savedId = uid('tpl');
         draft.templates.push({
@@ -474,6 +479,7 @@ function openTemplateForm(existing, onSaved) {
           amount, currency: currencySelect.value, cycleMonths,
           firstDueDate: resolvedFirstDue, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, active: true, oneTime
         });
+        bank.apply(draft.templates[draft.templates.length - 1]);
       }
       if (addNowBox.checked && !addNowBox.disabled && addTemplateToMonth(draft, savedId, addKey)) addedTo = addKey;
       return draft;
@@ -520,6 +526,7 @@ function offerApplyToEntries(tplId, fields, onDone) {
             if (fields.includes('name')) t.name = tp.name;
             if (fields.includes('categoryId')) t.categoryId = tp.categoryId;
             if (fields.includes('account')) { t.account = tp.account; t.owner = tp.account; }
+            if (fields.includes('bank')) { if (tp.bank) t.bank = tp.bank; else delete t.bank; }
             if (fields.includes('toGeorgia')) t.toGeorgia = !!tp.toGeorgia;
             if (fields.includes('currency') && !t.paid) t.currency = tp.currency;
             if (fields.includes('amount')) t.amountPlanned = tp.amount;

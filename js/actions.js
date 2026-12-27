@@ -4,8 +4,9 @@
 // and returns a short Georgian description; invalid input throws an Error with a message.
 
 import { todayISO, FREE_BUCKET_ID, budgetMonthKey, freezeSalaryDates } from './state.js';
-import { envelopeUsed, formatMoney, isEnvelope, savingsCategories, gelToEur, isTwoStep } from './calc.js';
+import { envelopeUsed, formatMoney, isEnvelope, isExtra, isFromSavings, savingsCategories, gelToEur, isTwoStep, planFor, targetEur, totalIncome, txnPaidEur, txnPlannedEur } from './calc.js';
 import { setPlanTarget } from './plan.js';
+import { banksOf, bankOf } from './banks.js';
 import { initMonth, planMonth, applyMonthPreparation, addTemplateToMonth } from './monthEngine.js';
 import { reorderWithin, arrangeEntries, entryKey } from './order.js';
 
@@ -213,16 +214,103 @@ export function setBankBalance(draft, key, { account, amount }) {
   return `🏦 ${formatMoney(round2(amount), 'EUR')}`;
 }
 
+/** What is still to be moved into one savings category: unpaid entries and the part without an entry. */
+function savingState(m, categories, c) {
+  const { categories: cats } = planFor(m, categories, null);
+  const cfg = cats.find(x => x.id === c.id) || c;
+  const list = m.transactions.filter(t => t.categoryId === c.id && !isEnvelope(t) && !isExtra(t) && !isFromSavings(t));
+  const paid = list.reduce((s, t) => s + txnPaidEur(t, m.exchangeRate), 0);
+  const unpaid = list.filter(t => !t.paid);
+  const open = unpaid.reduce((s, t) => s + txnPlannedEur(t, m.exchangeRate), 0);
+  return { list, unpaid, rest: Math.max(0, round2(targetEur(cfg, totalIncome(m)) - paid - open)) };
+}
+
+/** Marks savings as transferred (existing entries paid, the rest as a new entry) or takes that back. */
+export function transferSavings(draft, key, { categoryIds, done = true }) {
+  const m = needMonth(draft, key);
+  categoryIds.map(id => needCategory(draft, id)).forEach(c => {
+    const { list, unpaid, rest } = savingState(m, draft.categories, c);
+    if (!done) {
+      const made = new Set(list.filter(t => t.paid && !t.templateId && t.id.startsWith('txn_save_')).map(t => t.id));
+      m.transactions = m.transactions.filter(t => !made.has(t.id));
+      list.filter(t => t.paid && !made.has(t.id)).forEach(t => { t.paid = false; t.paidAt = null; t.rateAtPayment = null; t.amountActual = null; });
+      return;
+    }
+    unpaid.forEach(t => { t.paid = true; t.paidAt = todayISO(); t.rateAtPayment = null; t.amountActual = t.amountPlanned; });
+    if (rest > 0.004) m.transactions.push({
+      id: uid('txn_save'), templateId: null, name: c.name, categoryId: c.id, owner: c.owner || 'shared', account: c.owner || 'shared', toGeorgia: false,
+      currency: 'EUR', amountPlanned: rest, amountActual: rest, paid: true, paidAt: todayISO(), rateAtPayment: null, dueDate: todayISO(), note: 'დანაზოგის გადარიცხვა'
+    });
+  });
+  return done ? '💰 დანაზოგი გადარიცხულია' : '💰 დანაზოგის გადარიცხვა გაუქმდა';
+}
+
+/** The fee of sending money to Georgia, planned for the month (and for every month, as a template). */
+export function planTransferFee(draft, key, { amount, monthly = true }) {
+  const m = needMonth(draft, key);
+  const v = round2(amount);
+  if (!(v > 0)) throw new Error('ჩაწერე საკომისიო ევროში');
+  const like = m.transactions.find(t => t.toGeorgia && !t.transferFee) || {};
+  const cat = like.categoryId || (draft.categories.find(c => c.id === 'cat_essentials') || draft.categories.find(c => c.goalType !== 'min') || {}).id;
+  if (!cat) throw new Error('კატეგორია ვერ მოიძებნა');
+  const base = { name: 'გადარიცხვის საკომისიო', categoryId: cat, currency: 'EUR', account: like.account || 'shared', owner: like.account || 'shared', toGeorgia: true, transferFee: true, ...(like.bank ? { bank: like.bank } : {}) };
+  const day = like.dueDate || `${key}-01`;
+  let tpl = draft.templates.find(t => t.transferFee);
+  if (monthly) {
+    if (tpl) { tpl.amount = v; tpl.active = true; }
+    else { tpl = { id: uid('tpl'), ...base, type: 'variable', amount: v, cycleMonths: 1, firstDueDate: day, active: true, oneTime: false }; draft.templates.push(tpl); }
+  }
+  let t = m.transactions.find(x => x.transferFee && !x.paid);
+  if (!t && monthly && addTemplateToMonth(draft, tpl.id, key)) t = m.transactions.find(x => x.transferFee && !x.paid);
+  if (t) t.amountPlanned = v;
+  else m.transactions.push(t = { id: uid('txn'), templateId: null, ...base, amountPlanned: v, amountActual: null, paid: false, paidAt: null, rateAtPayment: null, dueDate: day, note: '' });
+  return `📤 საკომისიო ${formatMoney(v, 'EUR')}`;
+}
+
+/** Money sent to Georgia: the chosen bills are paid at this rate, the fee is recorded with them. */
+export function sendToGeorgia(draft, key, { txnIds, rate, fee = 0 }) {
+  const m = needMonth(draft, key);
+  const list = txnIds.map(id => needTxn(m, id)).filter(t => !t.paid);
+  if (list.some(t => t.currency === 'GEL') && !(rate > 0)) throw new Error('ჩაწერე სწორი კურსი');
+  if (!list.length && !(fee > 0)) throw new Error('მონიშნე, რა გადარიცხე');
+  if (fee > 0) {
+    if (!m.transactions.some(t => t.transferFee && !t.paid)) planTransferFee(draft, key, { amount: fee, monthly: false });
+    const t = m.transactions.find(x => x.transferFee && !x.paid);
+    t.paid = true; t.paidAt = todayISO(); t.amountActual = round2(fee);
+  }
+  list.forEach(t => { t.paid = true; t.paidAt = todayISO(); t.amountActual = t.amountPlanned; t.rateAtPayment = t.currency === 'GEL' ? rate : null; });
+  return `📤 გადარიცხულია: ${list.length}`;
+}
+
+/** Banks of both people and which bill goes from which one (this month and later, and the templates). */
+export function setBanks(draft, key, { banks, assign = {} }) {
+  draft.settings.banks = banks;
+  draft.templates.forEach(t => { if (assign[t.id]) t.bank = assign[t.id]; });
+  Object.keys(draft.months).filter(k => k >= key).forEach(k => draft.months[k].transactions.forEach(t => {
+    const b = assign[t.templateId] || assign[t.id];
+    if (b) t.bank = b;
+  }));
+  return '🏦 ანგარიშები';
+}
+
 /** Payday checklist: one step of one person done / not done. "debits" also marks the bills as transferred. */
-export function setPaydayStep(draft, key, { person, step, done = true }) {
+export function setPaydayStep(draft, key, { person, step, done = true, bank = null }) {
   const m = needMonth(draft, key);
   if (!['giorgi', 'nino'].includes(person)) throw new Error('person: giorgi ან nino');
   if (!['toShared', 'savings', 'debits'].includes(step)) throw new Error('step: toShared, savings ან debits');
   m.payday = JSON.parse(JSON.stringify(m.payday || {}));
   m.payday[person] = m.payday[person] || {};
   if (done) m.payday[person][step] = todayISO(); else delete m.payday[person][step];
-  if (done && step === 'debits') {
-    m.transactions.forEach(t => { if (t.account === person && !t.paid && !t.transferredAt && isTwoStep(t, draft.categories)) t.transferredAt = todayISO(); });
+  if (step === 'debits') {
+    m.transactions.forEach(t => {
+      if (t.account !== person || t.paid || !isTwoStep(t, draft.categories) || (bank && (bankOf(t, draft.settings) || {}).id !== bank)) return;
+      if (!done) delete t.transferredAt; else if (!t.transferredAt) t.transferredAt = todayISO();
+    });
+  }
+  if (step === 'savings') {
+    // savings of both people are transferred when both have ticked theirs
+    const both = ['giorgi', 'nino'].every(p => m.payday[p] && m.payday[p].savings);
+    transferSavings(draft, key, { done, categoryIds: savingsCategories(draft.categories).filter(c => c.owner === person || ((c.owner || 'shared') === 'shared' && (both || !done))).map(c => c.id) });
   }
   return `✅ ${person}: ${step}`;
 }
@@ -347,11 +435,11 @@ const FIELDS = {
   transaction: {
     name: text(80, true), categoryId: 'cat', account: oneOf('shared', 'giorgi', 'nino'), currency: oneOf('EUR', 'GEL'),
     amountPlanned: money, amountActual: moneyOrNull, paid: bool, paidAt: isoDate, transferredAt: isoDate,
-    rateAtPayment: (v) => (v === null || v === '' ? null : money(v)), dueDate: isoDate, note: text(200), toGeorgia: bool, dailyHint: bool
+    rateAtPayment: (v) => (v === null || v === '' ? null : money(v)), dueDate: isoDate, note: text(200), toGeorgia: bool, dailyHint: bool, bank: text(40)
   },
   template: {
     name: text(80, true), categoryId: 'cat', type: oneOf('fixed', 'variable', 'envelope'), amount: money, currency: oneOf('EUR', 'GEL'),
-    cycleMonths: int(1, 24), firstDueDate: isoDate, account: oneOf('shared', 'giorgi', 'nino'), toGeorgia: bool, active: bool, oneTime: bool, dailyHint: bool
+    cycleMonths: int(1, 24), firstDueDate: isoDate, account: oneOf('shared', 'giorgi', 'nino'), toGeorgia: bool, active: bool, oneTime: bool, dailyHint: bool, bank: text(40)
   },
   category: {
     name: text(60, true), color, owner: oneOf('shared', 'giorgi', 'nino'), parentId: 'parent', goalType: oneOf('min', 'max'), term: oneOf('short', 'long', ''),
@@ -420,6 +508,12 @@ export function updateRecord(draft, key, { type, id = null, fields }) {
   if (type === 'settings') {
     if ('features' in clean) clean.features = { ...(rec.features || {}), ...clean.features };
     if ('salaryDay' in clean && clean.salaryDay !== rec.salaryDay) freezeSalaryDates(draft); // months that started keep their date
+  }
+  if (clean.bank) {
+    const list = banksOf(draft.settings, clean.account || rec.account);
+    const b = list.find(x => x.id === clean.bank || x.name.toLowerCase() === clean.bank.toLowerCase());
+    if (!b) throw new Error(`ბანკი ვერ მოიძებნა (${list.map(x => x.name).join(', ') || 'ჯერ არ არის მითითებული'})`);
+    clean.bank = b.id;
   }
   Object.assign(rec, clean);
   if (type === 'transaction' || type === 'template') {
@@ -498,6 +592,7 @@ export function deleteRecord(draft, key, { type, id = null }) {
 
 /** Runs a list of {action, input} — used by the assistant after the user confirms. */
 export const ACTIONS = {
+  transferSavings, planTransferFee, sendToGeorgia, setBanks,
   addExpense, spendFromSavings, envelopeSpend, envelopeSetLeft, envelopeMarkSpent, moveEnvelopeBudget, markPaid, setTxnAmount,
   envelopeEditSpend, envelopeClose, setBankBalance, setPaydayStep, prepareMonth, addFromTemplate, moveTransaction, setOrder,
   setIncome, setTarget, setStatus, updateRecord, createRecord, deleteRecord

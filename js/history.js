@@ -250,6 +250,8 @@ export function undoLast(state, update) {
   return { step, kept };
 }
 
+export const nextStep = () => redoStack[redoStack.length - 1] || null;
+
 /** Repeats the step that was undone last. */
 export function redoLast(state, update) {
   const step = redoStack.pop();

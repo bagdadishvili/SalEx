@@ -4,8 +4,8 @@ import { el, openModal } from './ui.js';
 import { getSelectedMonth, setSelectedMonth, shiftSelectedMonth, MONTH_NAMES_SHORT } from './monthNav.js';
 import { budgetMonthKey, FREE_BUCKET_ID } from './state.js';
 import { resolveTopCategory } from './calc.js';
-import { personName, personTag } from './texts.js';
-import { undoButton } from './undo.js';
+import { personName, personTag, personIcon } from './texts.js';
+import { undoButtons } from './undo.js';
 
 const YEAR_RANGE_BACK = 3;
 const YEAR_RANGE_FWD = 4;
@@ -79,7 +79,7 @@ export function renderMonthNav(onChange) {
   yearSelect.addEventListener('change', commitFromSelects);
   monthSelect.addEventListener('change', commitFromSelects);
 
-  wrap.append(prev, monthSelect, yearSelect, next, today, undoButton());
+  wrap.append(prev, monthSelect, yearSelect, next, today, undoButtons());
   return wrap;
 }
 
@@ -108,7 +108,7 @@ export function renderFab(label, onClick) {
  * The dot is the category colour. `action` = one element for the right side (payButton, ＋ …).
  * `sort` = { id, scope }: the row can be dragged up and down (sortable.js).
  */
-export function listRow({ name, color, colorTitle, amount, amountSub, date, dateTitle, payer, amountBad, note, noteTitle, action, open, cls = '', sort = null }) {
+export function listRow({ name, color, colorTitle, amount, amountSub, date, dateTitle, payer, bank, amountBad, note, noteTitle, action, open, cls = '', sort = null }) {
   const row = el('div', { class: `row ${cls}`.trim(), ...(sort ? { 'data-sid': sort.id, 'data-sscope': sort.scope } : {}) });
   const openBtn = open ? tapToOpen(row, open) : null;
   row.append(
@@ -123,7 +123,7 @@ export function listRow({ name, color, colorTitle, amount, amountSub, date, date
     ]),
     el('div', { class: 'row__line row__line--sub' }, [
       el('span', { class: 'row__date tabular-nums', title: dateTitle || null, text: date || '–' }),
-      el('span', { class: 'row__meta' }, [payerChip(payer)]),
+      el('span', { class: 'row__meta' }, [payerChip(payer, bank)]),
       el('span', { class: 'row__note tabular-nums', title: noteTitle || null, text: note || '' }),
       el('div', { class: 'row__actions' }, [action || null])
     ])
@@ -186,9 +186,9 @@ export const PAYER_LABELS = {
 };
 
 /** "👨 გიორგი" / "👩 ნინო" — who pays (from whose bank account). */
-export function payerChip(account) {
+export function payerChip(account, bank = '') { // with a bank: "👨 N26" — the icon and colour say whose
   const who = ['giorgi', 'nino'].includes(account) ? account : 'shared';
-  return el('span', { class: `chip chip--account chip--p-${who}`, title: 'ვინ იხდის (ვისი ანგარიშიდან)', text: personTag(account) });
+  return el('span', { class: `chip chip--account chip--p-${who}`, title: bank ? `${personName(account)} · ${bank}` : 'ვინ იხდის (ვისი ანგარიშიდან)', ...(bank ? { 'data-noedit': '' } : {}), text: bank ? `${personIcon(account)}\u00A0${bank}` : personTag(account) });
 }
 
 /** Groups used by the templates list and the month preparation screen. */

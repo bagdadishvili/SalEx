@@ -301,12 +301,25 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 }
 .month-nav__select + .month-nav__select { margin-left: 4px; }
 .month-nav__today { margin-left: auto; min-height: 38px; padding: 6px 11px; font-size: min(var(--fs-sm), 3.7vw); white-space: nowrap; }
-.month-nav .undo-btn { flex: 0 1 40px; margin: 0 calc(6px - var(--page-x)) 0 2px; font-size: 1.2rem; }
-.month-nav__today[hidden] + .undo-btn { margin-left: auto; }
-.undo-btn:disabled { opacity: 0.35; }
-.app-header .undo-btn { margin-left: auto; color: var(--accent-text); font-size: 1.2rem; }
-.app-header .undo-btn + .sync-dot { margin-left: 0; }
-#app:has(.month-nav) .app-header .undo-btn { display: none; }   /* the month bar has its own */
+/* "↩ | ↪": one control in the look of the month boxes */
+.undo-pair { flex: none; display: flex; margin-left: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; }
+.undo-btn { display: grid; place-items: center; width: 42px; height: 38px; padding: 0; border: none; background: none; color: var(--accent-text); cursor: pointer; }
+.undo-btn + .undo-btn { border-left: 1px solid var(--border); }
+.undo-btn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.undo-btn:active:not(:disabled) { background: var(--accent-soft); }
+.undo-btn:disabled { color: var(--text-faint); cursor: default; }
+.undo-btn:disabled svg { opacity: 0.55; }
+.month-nav__today[hidden] + .undo-pair { margin-left: auto; }
+@media (max-width: 430px) {   /* another month is open: "დღეს" needs its place too */
+  .month-nav:has(.month-nav__today:not([hidden])) .icon-btn { flex-basis: 30px; min-width: 26px; padding: 0; }
+  .month-nav:has(.month-nav__today:not([hidden])) .month-nav__select { padding: 4px 18px 4px 7px; font-size: 0.875rem; background-position: calc(100% - 10px) 54%, calc(100% - 6px) 54%; }
+  .month-nav:has(.month-nav__today:not([hidden])) .month-nav__today { padding: 6px 7px; font-size: 0.75rem; }
+  .month-nav:has(.month-nav__today:not([hidden])) .undo-btn { width: 36px; }
+}
+@media (max-width: 345px) { .month-nav { flex-wrap: wrap; } }
+.app-header .undo-pair { margin-left: auto; }
+.app-header .undo-pair + .sync-dot { margin-left: 0; }
+#app:has(.month-nav) .app-header .undo-pair { display: none; }   /* the month bar has its own */
 
 /* ---- drag & drop (sortable.js) ---- */
 .drag-hint { margin: var(--space-2) 2px 0; font-size: var(--fs-xs); text-align: center; color: var(--text-faint); }
@@ -981,8 +994,38 @@ a.btn, label.btn { display: inline-flex; align-items: center; justify-content: c
 .extras__form .btn { min-height: 44px; padding: 6px 8px; }
 
 /* ---- salary-day checklist, next debits, reserve, bank check ---- */
-.payday-person + .payday-person { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-.payday-person__name { font-size: 0.9rem; font-weight: 700; }
+.payday-group, .payday-shared { padding-top: 10px; }
+.payday-group + .payday-group, .payday-group + .payday-shared { border-top: 1px solid var(--border); }
+.payday-group__head { display: flex; justify-content: space-between; gap: var(--space-2); font-size: 0.9rem; font-weight: 700; }
+.payday-shared { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.payday-shared .fact-line { margin-top: 4px; }
+.payday-step--sum { grid-template-columns: minmax(0, 1fr) auto !important; min-height: 34px !important; cursor: default !important; }
+.payday-step--bank { padding-left: 14px; }
+.payday-setup { align-self: flex-start; margin: -2px 0 2px -8px; }
+.payday-geo { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 46px; }
+.payday-geo__sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-sm); color: var(--text-muted); }
+.payday-geo__sum strong { font-size: 0.95rem; color: var(--text); }
+.split-table__bank th { padding-left: 14px !important; color: var(--text-muted); }
+.split-table__bank td { color: var(--text-muted); }
+.banks-form, .geo-form { display: flex; flex-direction: column; gap: 10px; }
+.banks-person { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.banks-person h3 { margin: 0; font-size: 1rem; }
+.banks-person > .btn { align-self: flex-start; }
+.banks-row { flex-direction: row !important; margin: 0; display: flex; align-items: center; gap: 6px; }
+.banks-row input { flex: 1; min-width: 0; }
+.banks-bill { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 0.9rem; }
+.banks-bill__name { font-weight: 700; overflow-wrap: anywhere; }
+.banks-seg { grid-column: 1 / -1; }
+.geo-form__sum { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: var(--fs-sm); }
+.sort-line { display: flex; justify-content: flex-end; padding: 8px 0 2px; }
+.geo-form__list { display: flex; flex-direction: column; }
+.sort-select { border: 1px solid var(--border); background: var(--surface); color: var(--text); width: auto; max-width: 100%; min-height: 40px; padding: 4px 10px; border-radius: var(--radius-sm); font-size: var(--fs-sm); font-weight: 700; }
+.list-tools--sort .sort-select { flex: 1; min-width: 0; }
+.savings-item__more { flex: none; min-width: 32px; font-size: 1rem; }
+.savings-item__box { margin: 4px 0 2px; padding: 0 10px 6px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.savings-item { cursor: pointer; }
+.savings-item__line { flex-wrap: wrap; row-gap: 6px; }
+.savings-item__line .pay-btn { flex: none; margin-left: auto; padding-left: 9px; padding-right: 9px; }
 .payday-step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 42px; font-size: 0.875rem; cursor: pointer; }
 .payday-step input { accent-color: var(--success); }
 .payday-step--done .payday-step__name { color: var(--text-muted); text-decoration: line-through; }

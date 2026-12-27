@@ -100,6 +100,8 @@ function txnLine(t, m, cats, A) {
     isTwoStep(t, cats) ? 'two-step' : '',
     isExtra(t) ? `extra${t.fromEnvelope ? ` from ${A.s(t.fromEnvelope, 't')}` : ''}` : '',
     isFromSavings(t) ? `fromSavings ${A.s(t.fromSavings, 'c')}` : '',
+    t.bank ? `bank ${t.bank}` : '',
+    t.transferFee ? 'transfer fee' : '',
     t.toGeorgia ? 'georgia' : '',
     t.templateId ? `tpl ${A.s(t.templateId, 'p')}` : '',
     t.note ? `note: ${t.note.slice(0, 40)}` : ''
@@ -240,7 +242,7 @@ function templatesText(state, A) {
   return ['templates (id|name|cat|type|amount|cycle months|first due|account|active|flags):', ...state.templates.map(t => [
     A.s(t.id, 'p'), t.name, A.s(t.categoryId, 'c'), t.type || 'fixed', `${n2(t.amount)}${t.currency === 'GEL' ? '₾' : '€'}`,
     t.oneTime ? 'once' : (t.cycleMonths || 1), t.firstDueDate, t.account || 'shared', t.active ? 'yes' : 'no',
-    [t.toGeorgia ? 'georgia' : '', t.dailyHint === false ? 'no daily hint' : ''].filter(Boolean).join(',')
+    [t.toGeorgia ? 'georgia' : '', t.bank ? `bank ${t.bank}` : '', t.dailyHint === false ? 'no daily hint' : ''].filter(Boolean).join(',')
   ].join('|'))].join('\n');
 }
 

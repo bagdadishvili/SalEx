@@ -20,11 +20,12 @@ import { savingsCard } from './dash/savings.js';
 import { envelopesCard, extrasCard } from './dash/budgets.js';
 import { splitCard } from './dash/split.js';
 import { yearCard } from './dash/period.js';
-import { paydayCard, calendarCard, bankCard } from './dash/flow.js';
+import { calendarCard, bankCard } from './dash/flow.js';
+import { paydayCard, paydayDone } from './dash/payday.js';
 import { reserveCard, closeCard } from './dash/planning.js';
 import { trendsCard, fxCard, whatIfCard } from './dash/analysis.js';
 import { isOn } from '../features.js';
-import { dailyHome, dailyTools, currentSection } from './daily.js';
+import { dailyHome, dailyTools, currentSection, ledgerCard, forecastCard, historyDialog } from './daily.js';
 import { daily } from '../dailyKit.js';
 
 /** Fixed cards: key → renderer(ctx) returning a card (or an array of cards, or []). */
@@ -46,7 +47,10 @@ const CARD_RENDERERS = {
   close: closeCard,
   trends: trendsCard,
   fx: fxCard,
-  whatif: whatIfCard
+  whatif: whatIfCard,
+  // from the "new view" (v29); there they are part of its own analysis page
+  ledger: (ctx) => (daily() ? [] : ledgerCard(ctx)),
+  outlook: (ctx) => (daily() ? [] : forecastCard(ctx))
 };
 
 /** Optional cards and the feature (Settings → 🧩 ფუნქციები) that switches them on. */
@@ -60,7 +64,8 @@ export const DASH_SECTIONS = [['main', '📋 მთავარი'], ['money', 
 const SECTION_OF = {
   summary: 'main', due: 'main', payday: 'main', calendar: 'main', close: 'main', envelopes: 'main', extras: 'main',
   income: 'money', rate: 'money', bank: 'money', georgia: 'money', savings: 'money', reserve: 'money', split: 'money',
-  year: 'analysis', trends: 'analysis', fx: 'analysis', whatif: 'analysis'
+  year: 'analysis', trends: 'analysis', fx: 'analysis', whatif: 'analysis',
+  ledger: 'analysis', outlook: 'analysis'
 };
 export const sectionOf = (cardKey) => SECTION_OF[cardKey] || 'money';
 /** Is this card switched on (its feature, if it has one)? */
@@ -144,6 +149,11 @@ export function renderDashboard(root) {
       cardsWrap.append(...dailyTools(ctx,section));
     }
 
+    // v29: until everything is moved, the salary-day steps of the current month come first
+    if (section === 'main' && order.includes('payday') && key >= budgetMonthKey() && monthIsPrepared(state, key) && !paydayDone(ctx)) {
+      order.splice(order.indexOf('payday'), 1);
+      order.unshift('payday');
+    }
     order.forEach(cardKey => {
       const renderer = CARD_RENDERERS[cardKey];
       if (renderer) {
@@ -161,7 +171,8 @@ export function renderDashboard(root) {
   }
 
   const customize = el('div', { class: 'dash-customize' }, [
-    el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: '⚙️ ბარათების დამალვა / დალაგება' })
+    el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: '⚙️ ბარათების დამალვა / დალაგება' }),
+    el('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: '🕘 ცვლილებების ისტორია', onclick: () => historyDialog() })
   ]);
   customize.firstChild.addEventListener('click', () => { navigate('settings'); setTimeout(() => revealInSettings('dashboard-layout'), 50); });
   container.appendChild(customize);

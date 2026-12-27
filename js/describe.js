@@ -5,6 +5,7 @@
 import { formatMoney, isEnvelope, envelopeSpent, FREE_BUCKET_ID } from './calc.js';
 import { personName } from './texts.js';
 import { monthLabel } from './monthNav.js';
+import { banksOf } from './banks.js';
 import { FEATURES } from './features.js';
 
 const money = (v, cur = 'EUR') => (v === null || v === undefined || v === '' ? '—' : formatMoney(v, cur, Number.isInteger(Number(v)) ? 0 : 2));
@@ -49,13 +50,16 @@ export function describeChanges(changes, state, month = null) {
   const inMonth = (k) => (k && k !== month ? ` · ${monthLabel(k)}` : '');
   const arrow = (label, a, b) => `${label}: ${a} → ${b}`;
 
+  const bankName = (id) => (['giorgi', 'nino'].flatMap(p => banksOf(state.settings, p)).find(b => b.id === id) || {}).name || '—';
   const fields = {
     txn: {
+      bank: ['🏦 ბანკი', bankName],
       name: ['სახელი', str], categoryId: ['კატეგორია', catName], account: ['ვინ იხდის', personName], currency: ['ვალუტა', num],
       dueDate: ['თარიღი', date], paidAt: ['გადახდის თარიღი', date], transferredAt: ['გადატანილია', date], note: ['შენიშვნა', str],
       toGeorgia: ['საქართველოში გადასარიცხი', yes], dailyHint: ['დღიური მინიშნება', (v) => yes(v !== false)], fromSavings: ['დანაზოგი', catName]
     },
     tpl: {
+      bank: ['🏦 ბანკი', bankName],
       name: ['სახელი', str], categoryId: ['კატეგორია', catName], type: ['ტიპი', (v) => TYPES[v] || TYPES.fixed], currency: ['ვალუტა', num],
       cycleMonths: ['რამდენად ხშირად', cycle], firstDueDate: ['გადახდის თარიღი', date], account: ['ვინ იხდის', personName],
       toGeorgia: ['საქართველოში გადასარიცხი', yes], active: ['ჩართულია', yes], oneTime: ['ერთჯერადი', yes], dailyHint: ['დღიური მინიშნება', (v) => yes(v !== false)]

@@ -55,6 +55,8 @@ export const TEXT_GROUPS = [
     'card.close': '🔒 თვის დახურვა',
     'card.trends': '📊 ხარჯების დინამიკა',
     'card.fx': '📈 ლარის კურსის გავლენა',
+    'card.ledger': '💰 დანაზოგის მოძრაობა',
+    'card.outlook': '🔭 მომდევნო 12 თვე',
     'card.whatif': '🧮 ბიუჯეტის სიმულატორი'
   }],
   ['summary', '📊 თვის მიმოხილვის ველები', {

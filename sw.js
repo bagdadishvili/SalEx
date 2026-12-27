@@ -4,7 +4,7 @@
 // IndexedDB), so updating or clearing this cache never touches it.
 // Still bump CACHE_VERSION on releases — it forces a clean re-download of the app shell.
 
-const CACHE_VERSION = 'family-budget-v28';
+const CACHE_VERSION = 'family-budget-v29';
 const NETWORK_TIMEOUT_MS = 4000;
 
 // Paths are resolved relative to this file's location, so the app works at
@@ -28,6 +28,9 @@ const APP_SHELL = [
   './js/history.js',
   './js/describe.js',
   './js/undo.js',
+  './js/banks.js',
+  './js/sorting.js',
+  './js/views/dash/payday.js',
   './js/richtext.js',
   './js/sortable.js',
   './js/envelope.js',

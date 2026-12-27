@@ -2,6 +2,7 @@
 
 import { getState, replaceState, updateState, ensureMonth, snapshotCurrent } from './state.js';
 import { txnAmountEur, resolveTopCategory, isGeorgia } from './calc.js';
+import { bankOf } from './banks.js';
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -93,7 +94,7 @@ export function exportCsv() {
   const nameOf = (id) => categories.find(c => c.id === id)?.name || '';
   const georgiaOf = (t) => (isGeorgia(t, categories) ? 'yes' : 'no');
 
-  const headers = ['month', 'name', 'category', 'bucket', 'georgia_transfer', 'owner', 'account', 'currency', 'amount_planned', 'amount_actual', 'amount_eur', 'rate_used', 'paid', 'paid_at', 'due_date', 'note', 'transferred_at'];
+  const headers = ['month', 'name', 'category', 'bucket', 'georgia_transfer', 'owner', 'account', 'currency', 'amount_planned', 'amount_actual', 'amount_eur', 'rate_used', 'paid', 'paid_at', 'due_date', 'note', 'transferred_at', 'bank'];
   const rows = [headers.join(',')];
 
   Object.keys(months).sort().forEach(monthKey => {
@@ -118,7 +119,8 @@ export function exportCsv() {
         t.paidAt || '',
         t.dueDate || '',
         t.note || '',
-        t.transferredAt || ''
+        t.transferredAt || '',
+        bankOf(t, state.settings)?.name || ''
       ].map(csvEscape).join(',');
       rows.push(row);
     });

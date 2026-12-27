@@ -9,11 +9,14 @@ import { openEnvelopeDialog } from '../envelope.js';
 import { t, tx, personName, genitive } from '../texts.js';
 import { fetchEurGelRate } from '../rates.js';
 import { el, openModal, confirmDialog, toast, undoToast, formatDate, whenHistorySettled } from '../ui.js';
-import { getSelectedMonth, onMonthChange, getUiPref, setUiPref } from '../monthNav.js';
+import { getSelectedMonth, onMonthChange } from '../monthNav.js';
 import { isOn } from '../features.js';
 import { renderMonthNav, renderFab, listRow, categoryOptions, PAYER_LABELS } from '../components.js';
-import { arrangeEntries, entryKey, monthOrder, reorderWithin } from '../order.js';
+import { arrangeEntries, entryKey, reorderWithin } from '../order.js';
 import { makeSortable } from '../sortable.js';
+import { sortEntries, sortSelect, sortMode, setSortMode } from '../sorting.js';
+import { bankLabel } from '../banks.js';
+import { bankField } from './dash/payday.js';
 import { guard } from '../dailyKit.js';
 
 function uid(prefix) {
@@ -52,14 +55,10 @@ export function renderTransactions(root) {
   clearSearchBtn.addEventListener('click', () => { searchQuery = ''; searchIn.value = ''; clearSearchBtn.hidden = true; draw(); searchIn.focus(); });
   // v26: "prepare the month" lives on the templates page (an unprepared month shows its banner here)
   const groupToggle = el('button', { type: 'button', class: 'filter-btn filter-btn--alone', ...tx('btn.groupByCategory') });
-  // v27: own order (drag & drop) ⇄ by date; shown once the month has an own order
-  const dateToggle = el('button', { type: 'button', class: 'filter-btn filter-btn--alone filter-btn--icon', 'aria-label': 'თარიღით დალაგება', title: 'თარიღით დალაგება', text: '📅' });
-  dateToggle.addEventListener('click', () => {
-    setUiPref('txnByDate', !getUiPref('txnByDate', false));
-    toast(getUiPref('txnByDate', false) ? 'დალაგებულია თარიღით' : 'დალაგებულია შენი რიგით');
-    draw();
-  });
-  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn]), dateToggle, groupToggle]));
+  // v29: one sorting choice, the same in the dashboard cards
+  const sorter = sortSelect(() => draw());
+  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn])]));
+  container.appendChild(el('div', { class: 'list-tools list-tools--sort' }, [sorter, groupToggle]));
 
   // v26: two full-width switches — status, then who pays. Nothing scrolls sideways.
   const statusRow = el('div', { class: 'filter-bar' });
@@ -146,11 +145,8 @@ export function renderTransactions(root) {
     if (ownerFilter !== 'all') txns = txns.filter(t => (t.account || 'shared') === ownerFilter);
     const q = searchQuery.trim().toLowerCase();
     if (q) txns = txns.filter(t => (t.name || '').toLowerCase().includes(q) || (t.note || '').toLowerCase().includes(q));
-    const hasOrder = monthOrder(state.months, key).length > 0;
-    const byDate = hasOrder && getUiPref('txnByDate', false);
-    dateToggle.hidden = !hasOrder;
-    dateToggle.setAttribute('aria-pressed', String(byDate));
-    txns = arrangeEntries(txns, state.months, key, byDate);
+    sorter.value = sortMode();
+    txns = sortEntries(txns, state, key);
     dragHint.hidden = txns.length < 2;
 
     // Totals for the currently visible (filtered) set.
@@ -217,7 +213,7 @@ function filterBtn(label, onClick, tkey) {
  * month's own order; later months without an own order follow it.
  */
 export function saveEntryOrder(key, sids) {
-  setUiPref('txnByDate', false);
+  setSortMode('own');
   updateState(d => {
     const m = d.months[key];
     const all = arrangeEntries(m.transactions, d.months, key).map(entryKey);
@@ -253,6 +249,8 @@ export function entryRow(txn, month, key, categories, refresh, extra = {}) {
     if (georgia) { facts.note = '📤'; facts.noteTitle = 'საქართველოში გადასარიცხი'; }
     if (txn.currency === 'GEL') facts.note = `≈ ${formatMoney(txnAmountEur(txn, month.exchangeRate), 'EUR', 0)}`;
   }
+  const bank = bankLabel(txn, getState().settings); // only for a person with several banks
+  if (bank && isTwoStep(txn, categories)) facts.bank = bank;
   const { cls = '', ...over } = extra;
   return listRow({
     name: txn.name, color: category?.color, colorTitle: category?.name, payer: txn.account, ...facts,
@@ -516,6 +514,7 @@ function templateDiff(tpl, tr, before) {
   add('amount', 'თანხა', tr.amountPlanned, before.amountPlanned, tpl.amount, formatMoney(tr.amountPlanned, tr.currency));
   add('categoryId', 'კატეგორია', tr.categoryId, before.categoryId, tpl.categoryId, (getState().categories.find(c => c.id === tr.categoryId) || {}).name);
   add('account', 'ვინ იხდის', tr.account, before.account, tpl.account || 'shared', personName(tr.account));
+  add('bank', '🏦 ბანკი', tr.bank, before.bank, tpl.bank, bankLabel(tr, getState().settings));
   add('currency', 'ვალუტა', tr.currency, before.currency, tpl.currency);
   add('toGeorgia', 'საქართველოში', !!tr.toGeorgia, !!before.toGeorgia, !!tpl.toGeorgia, tr.toGeorgia ? 'კი' : 'არა');
   const day = (iso) => (iso || '').slice(8, 10);
@@ -577,7 +576,8 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
   const dueDateInput = el('input', { type: 'date', value: existing?.dueDate || `${monthKeyStr}-01` });
 
   const accountSelect = el('select', {}, Object.entries(PAYER_LABELS).map(([v, t]) => el('option', { value: v, text: v === 'shared' ? 'საერთო ანგარიში' : t })));
-  accountSelect.value = existing?.account || 'shared';
+  accountSelect.value = existing?.account || presets.account || 'shared';
+  const bank = bankField(accountSelect, existing);
 
   // v19: a bill from a personal account — is the money already moved to that account?
   const movedBox = el('input', { type: 'checkbox' });
@@ -637,6 +637,7 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
     fromSav ? el('p', { class: 'card__sub', text: '💸 ეს ხარჯი დანაზოგიდან გადაიხადეთ — თანხა აკლდება დანაზოგის ნაშთს.' }) : null,
     el('div', { class: 'field' }, [el('label', { text: 'კატეგორია' }), categorySelect]),
     el('div', { class: 'field' }, [el('label', { text: 'ვინ იხდის (ვისი ანგარიშიდან)' }), accountSelect]),
+    bank.field,
     movedField,
     el('div', { class: 'field' }, [el('label', { text: 'გადახდის თარიღი' }), dueDateInput]),
     el('label', { class: 'field checkbox-field' }, [georgiaBox, el('span', { text: '📤 საქართველოში გადასარიცხი' })]),
@@ -677,11 +678,13 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
           firstDueDate: dueDateInput.value || `${monthKeyStr}-01`, owner: accountSelect.value, account: accountSelect.value,
           toGeorgia: georgiaBox.checked, active: true, oneTime: false
         });
+        bank.apply(draft.templates[draft.templates.length - 1]);
         madeTemplate = true;
         if (isEdit) {
           const m = findMonthByTxnId(draft, existing.id);
           const t = findTxn(draft, existing.id);
           Object.assign(t, { templateId: tplId, name, categoryId: categorySelect.value, currency: currencySelect.value, amountPlanned: amount, dueDate: dueDateInput.value, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, note: noteInput.value });
+          bank.apply(t);
           if (paidInput && t.paid) t.amountActual = paidAmount;
           applyMoved(t, draft.categories);
           if (m && !m.preparedAt) m.addedSingly = true;
@@ -698,6 +701,7 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
           name, categoryId: categorySelect.value, currency: currencySelect.value,
           amountPlanned: amount, dueDate: dueDateInput.value, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, note: noteInput.value
         });
+        bank.apply(t);
         if (paidInput && t.paid) t.amountActual = paidAmount;
         applyMoved(t, draft.categories);
       } else {
@@ -709,6 +713,7 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
           amountActual: null, paid: false, paidAt: null, rateAtPayment: null,
           dueDate: dueDateInput.value, note: noteInput.value
         });
+        bank.apply(list[list.length - 1]);
         applyMoved(list[list.length - 1], draft.categories);
       }
       return draft;
