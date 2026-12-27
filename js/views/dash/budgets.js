@@ -13,6 +13,7 @@ import { entryRow, saveEntryOrder } from '../transactions.js';
 import { arrangeEntries, entryKey } from '../../order.js';
 import { makeSortable } from '../../sortable.js';
 import { expanded, progressBar, cardHead } from './shared.js';
+import { guard } from '../../dailyKit.js';
 
 export function envelopesCard({ month, key, rerender }) {
   const envs = arrangeEntries(month.transactions.filter(isEnvelope), getState().months, key);
@@ -68,6 +69,7 @@ export function envelopesCard({ month, key, rerender }) {
 
 /** "✓ დახარჯულად": the rest of a budget (or a chosen part of it) counts as spent. */
 function openMarkSpentDialog(key, env, left, rerender) {
+  if (!guard(key)) return;
   const form = el('form', {});
   form.appendChild(el('p', { class: 'card__sub', text: `„${env.name}"-ში დარჩენილია ${formatMoney(left, env.currency)}. რამდენი ჩაითვალოს დახარჯულად? (ცალკეული ქვითრების შეყვანა საჭირო არაა)` }));
   const input = el('input', { type: 'text', inputmode: 'decimal', value: (Math.round(left * 100) / 100).toFixed(2).replace('.', ',') });
@@ -96,7 +98,7 @@ function openMarkSpentDialog(key, env, left, rerender) {
 }
 
 /** "⇄": move a left-over amount from one budget to another (this month only). */
-function openMoveBudgetDialog(key, envs, month, rerender) {
+export function openMoveBudgetDialog(key, envs, month, rerender) {
   const leftOf = (e) => Math.max(0, (e.amountPlanned || 0) - envelopeUsed(e, month.transactions, month.exchangeRate));
   const form = el('form', {});
   form.appendChild(el('p', { class: 'card__sub', text: 'მაგ.: საწვავში დარჩენილი 40 € კვებაზე დაიხარჯა (იგივე ანგარიშიდან). გეგმა იცვლება მხოლოდ ამ თვეში, ჯამი იგივე რჩება.' }));
@@ -170,6 +172,7 @@ export function extrasCard(ctx) {
   from.value = food ? food.id : (envs[0] ? envs[0].id : '');
   const add = el('button', { type: 'button', class: 'btn btn--primary btn--sm', text: '+ დამატება' });
   const submit = () => {
+    if (!guard(key)) return;
     const n = name.value.trim();
     const v = parseAmountInput(amount.value);
     if (!n || !(v > 0)) { toast('ჩაწერე რა იყიდე და რამდენი', 'error'); return; }

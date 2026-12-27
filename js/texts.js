@@ -6,6 +6,20 @@
 import { getState, updateState } from './state.js';
 
 export const TEXT_GROUPS = [
+  ['daily', 'SalEx · ხედები', {
+    'edition.daily':'ახალი ხედი',
+    'edition.classic':'კლასიკური',
+    'daily.analysis':'ანალიზი',
+    'daily.add':'დამატება',
+    'daily.more':'მეტი',
+    'daily.cash':'ვალდებულებების შემდეგ',
+    'daily.due':'დარჩენილი ვალდებულებები',
+    'daily.trail':'ცვლილებების ისტორია',
+    'daily.ledger':'დანაზოგის მოძრაობა',
+    'daily.pace':'ხარჯვის ტემპი',
+    'daily.outlook':'მომდევნო 12 თვე',
+    'daily.transfer':'საქართველოში გადარიცხვა'
+  }],
   ['people', '👤 ადამიანები / ანგარიშები', {
     'person.giorgi': 'გიორგი',
     'person.nino': 'ნინო',

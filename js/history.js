@@ -21,7 +21,12 @@ const listeners = new Set();
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-const bare = (r) => { if (!r) return null; const { _u, _uf, ...rest } = r; return copy(rest); };
+const bare = (r) => {
+  if (!r) return null;
+  const { _u, _uf, ...rest } = r;
+  if (rest.spends) rest.spends = rest.spends.map(bare);
+  return copy(rest);
+};
 /** Key order does not matter when two records are compared. */
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
   ? Object.fromEntries(Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => [k, sorted(v[k])])) : v);
@@ -183,6 +188,22 @@ function applyChange(d, c, from, to) {
   let ok = true;
   new Set([...Object.keys(from), ...Object.keys(to)]).forEach(f => {
     if (equal(from[f], to[f])) return;
+    if (f === 'spends' && Array.isArray(list[i].spends)) {
+      const current = list[i].spends;
+      const a = new Map((from[f] || []).map(x => [x.id, x]));
+      const b = new Map((to[f] || []).map(x => [x.id, x]));
+      for (const id of new Set([...a.keys(), ...b.keys()])) {
+        if (equal(a.get(id), b.get(id))) continue;
+        const index = current.findIndex(s => s.id === id);
+        const value = index < 0 ? undefined : bare(current[index]);
+        if (equal(value, b.get(id))) continue;
+        if (!equal(value, a.get(id))) { ok = false; continue; }
+        if (!b.has(id)) current.splice(index, 1);
+        else if (index >= 0) current[index] = copy(b.get(id));
+        else current.push(copy(b.get(id)));
+      }
+      return;
+    }
     if (equal(list[i][f], from[f])) { if (to[f] === undefined) delete list[i][f]; else list[i][f] = copy(to[f]); }
     else if (!equal(list[i][f], to[f])) ok = false;
   });

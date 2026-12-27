@@ -12,7 +12,7 @@ let redraw = () => {};
 /** app.js tells how to show the changed data. */
 export function setUndoRedraw(fn) { redraw = fn; }
 
-const quiet = (mutator) => updateState(mutator, { auto: true });
+const quiet = (mutator) => updateState(mutator, { auto: true, log: true });
 const KEPT = ' (ნაწილი დარჩა — მას შემდეგ მეორე მოწყობილობიდან შეიცვალა)';
 
 function said(prefix, r) {

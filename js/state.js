@@ -4,7 +4,10 @@
 import { saveSnapshot, summarizeState } from './backup.js';
 import { stampChanges, restampAll, fillMissingStamps, EPOCH } from './records.js';
 import { applyListOrder } from './order.js';
-import { recordStep, clearHistory } from './history.js';
+import { recordStep, clearHistory, diffStates } from './history.js';
+import { mergeActivity } from './records.js';
+let labelActivity;
+export function setActivityLabel(fn) { labelActivity = fn; }
 
 const STORAGE_KEY = 'familyBudget.v1';
 const CURRENT_VERSION = 7;
@@ -467,7 +470,7 @@ export function ensureMonth(target, key) {
  * updatedAt bump, no sync push.
  * Each change is a step for "↩" (history.js); { auto: true } = the app did it by itself, no step.
  */
-export function updateState(mutator, { auto = false } = {}) {
+export function updateState(mutator, { auto = false, log = false } = {}) {
   const before = JSON.stringify(state);
   const draft = deepClone(state);
   const result = applyListOrder(mutator(draft) || draft);
@@ -478,7 +481,16 @@ export function updateState(mutator, { auto = false } = {}) {
   result.updatedAt = now;
   const me = deviceName();
   if (me) result.lastEditor = me; // shown on the other phone as "who changed it"
-  if (!auto) recordStep(state, result);
+  if (!auto || log) {
+    const changes = diffStates(state, result);
+    if (changes.length && labelActivity) {
+      const event = { id: now + '-' + Math.random().toString(36).slice(2), at: now,
+        who: me || 'მოწყობილობა', label: labelActivity(changes, result) };
+      result.activity = mergeActivity([event], state.activity);
+      try { localStorage.setItem('familyBudget.ownEvents', JSON.stringify([event.id, ...JSON.parse(localStorage.getItem('familyBudget.ownEvents') || '[]')].slice(0, 120))); } catch {}
+    }
+    if (!auto) recordStep(state, result);
+  }
   state = result;
   saveState();
   notify();

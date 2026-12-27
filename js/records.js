@@ -99,6 +99,13 @@ export function stampChanges(prev, next, now = new Date().toISOString()) {
   Object.entries(next.months || {}).forEach(([key, m]) => {
     const pm = prev.months && prev.months[key];
     stampHead(pm, m, now);
+    const old = byId(pm?.transactions);
+    m.transactions.forEach(t => {
+      const prevSpends = old.get(t.id)?.spends;
+      if (!prevSpends && !t.spends) return;
+      // Spend IDs are global. A removal must survive a later sync with an offline phone.
+      stampList(prevSpends, t.spends, deleted, now);
+    });
     stampList(pm ? pm.transactions : [], m.transactions, deleted, now);
   });
   // A whole month deleted by the user: tombstone the month and each of its transactions.
@@ -129,7 +136,7 @@ export function restampAll(s, now = new Date().toISOString()) {
     m._u = now;
     m._uf = {};
     headFields(m).forEach(k => { if (k !== 'transactions') m._uf[k] = now; });
-    (m.transactions || []).forEach(t => { t._u = now; });
+    (m.transactions || []).forEach(t => { t._u = now; (t.spends || []).forEach(s => { s._u = now; }); });
   });
   s.deleted = {};
   return s;
@@ -143,7 +150,12 @@ export function fillMissingStamps(s, fallback) {
   if (s.settings && !s.settings._u) s.settings._u = f;
   Object.values(s.months || {}).forEach(m => {
     if (!m._u) m._u = f;
-    (m.transactions || []).forEach(t => { if (!t._u) t._u = f; });
+    (m.transactions || []).forEach(t => {
+      if (!t._u) t._u = f;
+      if (Array.isArray(t.spends)) t.spends.forEach((s,i) => {
+        if (!s.id) s.id = 'legacy_' + t.id + '_' + i;
+      });
+    });
   });
   if (!s.deleted || typeof s.deleted !== 'object') s.deleted = {};
   return s;
@@ -168,7 +180,12 @@ function mergeList(la, lb, deleted) {
     if (seen.has(id)) return;
     seen.add(id);
     const ra = (la || []).find(r => r.id === id);
-    const r = pickNewer(ra, mb.get(id));
+    const rb = mb.get(id);
+    let r = pickNewer(ra, rb);
+    if (r.kind === 'envelope' && (ra?.spends || rb?.spends)) {
+      const spends = mergeList(ra?.spends, rb?.spends, deleted);
+      r = { ...r, spends };
+    }
     const tomb = deleted[id];
     if (tomb && (r._u || EPOCH) <= tomb) return; // deleted after its last change
     out.push(r);
@@ -234,7 +251,7 @@ function mergeSettings(a, b) {
 }
 
 /** Two devices may generate the same template's transaction for a month — keep one. */
-function dedupeGenerated(txns) {
+function dedupeGenerated(txns, deleted) {
   const groups = new Map();
   txns.forEach(t => {
     if (!t.templateId) return;
@@ -250,7 +267,13 @@ function dedupeGenerated(txns) {
       for (let i = 0; i < a.length; i++) { if (a[i] !== b[i]) return a[i] > b[i] ? -1 : 1; }
       return 0;
     });
-    list.slice(1).forEach(t => drop.add(t.id));
+    list.slice(1).forEach(t => {
+      drop.add(t.id);
+      if (list[0].kind === 'envelope' && t.kind === 'envelope') {
+        list[0].spends = mergeList(list[0].spends, t.spends, deleted);
+        txns.forEach(x => { if (x.fromEnvelope === t.id) x.fromEnvelope = list[0].id; });
+      }
+    });
   });
   return txns.filter(t => !drop.has(t.id));
 }
@@ -276,7 +299,7 @@ export function mergeStates(a, b) {
     const alive = (m) => m && (!tomb || (m._u || EPOCH) > tomb);
     const ha = alive(ma) ? monthHead(ma) : null;
     const hb = alive(mb) ? monthHead(mb) : null;
-    const txns = dedupeGenerated(mergeList(ma ? ma.transactions : [], mb ? mb.transactions : [], deleted));
+    const txns = dedupeGenerated(mergeList(ma ? ma.transactions : [], mb ? mb.transactions : [], deleted), deleted);
     if (tomb && !ha && !hb && !txns.length) return; // month deleted on one of the devices
     const headSrc = (ha || hb) ? mergeHead(ha, hb)
       : { exchangeRate: 3, income: { giorgi: 0, nino: 0 }, plannedSavings: null, generatedFromTemplates: false, skipTemplates: [], _u: EPOCH, _uf: {} };
@@ -292,9 +315,15 @@ export function mergeStates(a, b) {
     settings: mergeSettings(A.settings, B.settings),
     categories: mergeList(A.categories, B.categories, deleted),
     templates: mergeList(A.templates, B.templates, deleted),
+    ...((A.activity || B.activity) ? { activity: mergeActivity(A.activity, B.activity) } : {}),
     months,
     deleted
   });
+}
+
+export function mergeActivity(a = [], b = []) {
+  return [...new Map([...a, ...b].map(r => [r.id, r])).values()]
+    .sort((x, y) => y.at.localeCompare(x.at) || y.id.localeCompare(x.id)).slice(0, 120);
 }
 
 /** Stable JSON (sorted object keys) for "are these equal?" checks. */

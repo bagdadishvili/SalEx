@@ -15,6 +15,9 @@ import { renderCategories } from './views/categories.js';
 import { renderSettings } from './views/settings.js';
 import { renderAssistant } from './views/assistant.js';
 import { undoButton, setUndoRedraw } from './undo.js';
+import { installSwitch, showSwitch } from './views/daily.js';
+import { setActivityLabel } from './state.js';
+import { shortLabel } from './describe.js';
 
 const routes = {
   dashboard: renderDashboard,
@@ -85,6 +88,7 @@ function applyTexts() {
 const scrollByRoute = {}; // e.g. come back to the dashboard exactly where you left it
 
 function render(route) {
+  showSwitch(route);
   applyTexts();
   const scrollY = window.scrollY;
   const prevRoute = viewRoot.dataset.route;
@@ -308,6 +312,8 @@ async function offerConnect({ token, gist }) {
 function init() {
   const connectLink = takeConnectLink();
   loadState();
+  setActivityLabel(shortLabel);
+  installSwitch();
   setTextResolver(resolveText);
   applyAppearance();
   watchScreen();
@@ -395,7 +401,7 @@ function askNewText(key, current, def) {
 }
 
 /** Shown in Settings; bump together with CACHE_VERSION in sw.js. */
-export const APP_VERSION = '27';
+export const APP_VERSION = '28';
 
 export { applyAppearance };
 

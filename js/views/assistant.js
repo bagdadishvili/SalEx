@@ -607,6 +607,7 @@ export function renderAssistant(root) {
     if (chosen.length) {
       let done = 0;
       const stepBefore = lastStep();
+      let cancelled = false;
       updateState(d => {
         item.calls.forEach(c => {
           if (!chosen.includes(c)) { results.push(resultOf(c, c.ok ? 'not done: the user did not tick it' : `not done: ${c.label}`, !c.ok)); return; }
@@ -621,8 +622,18 @@ export function renderAssistant(root) {
             results.push(resultOf(c, `done: ${label}`));
           } catch (e) { c.failed = e.message; results.push(resultOf(c, `error: ${e.message}`, true)); }
         });
+        const closed = Object.entries(getState().months).filter(([key, prev]) => {
+          if (!prev.closedAt || !d.months[key]) return false;
+          const was = new Map(prev.transactions.map(x=>[x.id,x]));
+          return d.months[key].transactions.some(x=>!was.has(x.id) || (x.spends?.length || 0) > (was.get(x.id).spends?.length || 0));
+        });
+        if (closed.length && !window.confirm('დახურულ თვეში ემატება ხარჯი · '+closed.map(([k])=>monthLabelFull(k)).join(', ')+'. გაგრძელება?')) {
+          cancelled = true;
+          return JSON.parse(JSON.stringify(getState()));
+        }
         return d;
       });
+      if (cancelled) return;
       item.done = `✓ შესრულდა ${done} ცვლილება`;
       const step = lastStep();
       if (step && step !== stepBefore) {

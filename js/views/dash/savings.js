@@ -134,7 +134,9 @@ function openGoalDialog(cat, ctx) {
  * "💸 დანაზოგიდან დავხარჯე": an expense paid with saved money. Recorded as a paid expense in the
  * chosen category and subtracted from that saving's balance — the month's transfer stays as it was.
  */
+import { guard } from '../../dailyKit.js';
 export function openSpendFromSavingsDialog(ctx) {
+  if (!guard(ctx.key)) return;
   const { key, categories, rerender, state } = ctx;
   const savs = savingsCategories(categories);
   if (!savs.length) { toast('დანაზოგის კატეგორია არ არის', 'error'); return; }

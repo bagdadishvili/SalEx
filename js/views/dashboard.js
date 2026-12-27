@@ -24,6 +24,8 @@ import { paydayCard, calendarCard, bankCard } from './dash/flow.js';
 import { reserveCard, closeCard } from './dash/planning.js';
 import { trendsCard, fxCard, whatIfCard } from './dash/analysis.js';
 import { isOn } from '../features.js';
+import { dailyHome, dailyTools, currentSection } from './daily.js';
+import { daily } from '../dailyKit.js';
 
 /** Fixed cards: key → renderer(ctx) returning a card (or an array of cards, or []). */
 const CARD_RENDERERS = {
@@ -78,11 +80,11 @@ export function renderDashboard(root) {
   const sectionTabs = el('div', { class: 'segmented dash-sections', role: 'tablist', 'aria-label': 'დეშბორდის ნაწილი' });
   container.appendChild(sectionTabs);
   const drawTabs = () => {
-    const cur = getUiPref('dashSection', 'main');
+    const cur = currentSection();
     sectionTabs.innerHTML = '';
     DASH_SECTIONS.forEach(([id, label]) => {
       const b = el('button', { type: 'button', class: 'segmented__btn', role: 'tab', 'aria-pressed': String(cur === id), 'aria-selected': String(cur === id), text: label });
-      b.addEventListener('click', () => { setUiPref('dashSection', id); drawTabs(); draw(); window.scrollTo({ top: 0 }); });
+      b.addEventListener('click', () => { setUiPref(daily() ? 'dailyPage' : 'dashSection', id); drawTabs(); draw(); window.scrollTo({ top: 0 }); });
       sectionTabs.appendChild(b);
     });
   };
@@ -123,7 +125,7 @@ export function renderDashboard(root) {
 
     cardsWrap.innerHTML = '';
     const hidden = new Set(settings.hiddenCards || []);
-    const section = getUiPref('dashSection', 'main');
+    const section = currentSection();
     // v26: the reminder is a task, so it stands on the main section only (not above money and charts)
     if (settings.newMonthMode !== 'auto' && (section === 'main' || section === 'all')) {
       prepareCards(state, key, (k) => openPrepareWizard(k, () => goToMonth(k)), draw).forEach(c => cardsWrap.appendChild(c));
@@ -131,6 +133,16 @@ export function renderDashboard(root) {
     const order = effectiveCardOrder(settings, categories)
       .filter(k => !hidden.has(k) && cardEnabled(k, settings) && (section === 'all' || sectionOf(k) === section));
     const ctx = { month, key, dash, categories, settings, state, rerender: draw, goToMonth };
+    if (daily()) {
+      if (section === 'main') {
+        cardsWrap.append(...dailyHome(ctx));
+        if (cardEnabled('close',settings) && !hidden.has('close')) {
+          const end=closeCard(ctx); if (!Array.isArray(end)) cardsWrap.append(end);
+        }
+        return;
+      }
+      cardsWrap.append(...dailyTools(ctx,section));
+    }
 
     order.forEach(cardKey => {
       const renderer = CARD_RENDERERS[cardKey];

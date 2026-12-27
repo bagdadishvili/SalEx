@@ -36,7 +36,8 @@ export function setUiPref(key, value) {
   writeUi({ [key]: value });
 }
 
-let selected = initialMonth();
+// Read the salary rules only after loadState(), not during module evaluation.
+let selected = null;
 const listeners = new Set();
 
 export const MONTH_NAMES_SHORT = ['იან', 'თებ', 'მარ', 'აპრ', 'მაი', 'ივნ', 'ივლ', 'აგვ', 'სექ', 'ოქტ', 'ნოე', 'დეკ'];
@@ -46,7 +47,7 @@ export const MONTH_NAMES_FULL = [
 ];
 
 export function getSelectedMonth() {
-  return selected;
+  return selected ??= initialMonth();
 }
 
 export function setSelectedMonth(key) {
@@ -63,7 +64,7 @@ export function shiftMonthKey(key, delta) {
 }
 
 export function shiftSelectedMonth(delta) {
-  setSelectedMonth(shiftMonthKey(selected, delta));
+  setSelectedMonth(shiftMonthKey(getSelectedMonth(), delta));
 }
 
 export function onMonthChange(fn) {

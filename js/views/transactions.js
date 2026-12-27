@@ -14,6 +14,7 @@ import { isOn } from '../features.js';
 import { renderMonthNav, renderFab, listRow, categoryOptions, PAYER_LABELS } from '../components.js';
 import { arrangeEntries, entryKey, monthOrder, reorderWithin } from '../order.js';
 import { makeSortable } from '../sortable.js';
+import { guard } from '../dailyKit.js';
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -27,6 +28,7 @@ let searchQuery = '';
 
 /** Lets other pages open this list pre-filtered (e.g. dashboard "still to pay" → unpaid). */
 export function setTransactionsFilter(status = 'all', owner = 'all') {
+  searchQuery = '';
   statusFilter = ['all', 'unpaid', 'moved', 'paid'].includes(status) ? status : 'all';
   ownerFilter = owner;
 }
@@ -550,6 +552,7 @@ function offerTemplateUpdate(before, onDone) {
 }
 
 export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}) {
+  if (!existing && !guard(monthKeyStr)) return;
   const state = getState();
   const isEdit = !!existing;
   const form = el('form', {});

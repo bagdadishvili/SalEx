@@ -5,6 +5,7 @@
 import { getState, updateState, todayISO } from './state.js';
 import { envelopeSpent, envelopeExtras, formatMoney, parseAmountInput } from './calc.js';
 import { el, openModal, toast, formatDate } from './ui.js';
+import { guard } from './dailyKit.js';
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -117,6 +118,7 @@ export function openEnvelopeDialog(txnId, onDone = () => {}) {
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (!guard(Object.keys(getState().months).find(k => getState().months[k].transactions.some(t=>t.id===txnId)))) return;
     if (!String(input.value).trim()) { toast('ჩაწერე თანხა', 'error'); return; }
     const value = parseAmountInput(input.value);
     if (value < 0) { toast('თანხა არ შეიძლება იყოს უარყოფითი', 'error'); return; }
