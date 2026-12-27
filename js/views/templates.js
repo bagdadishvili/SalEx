@@ -355,7 +355,42 @@ function openTemplateForm(existing, onSaved) {
   ]);
   cycleSelect.value = existing ? (existing.oneTime ? 'oneTime' : String(existing.cycleMonths)) : '1';
 
+  // v24: monthly templates pick only the day-of-month (1–31) so editing the day never shifts
+  // the template's start year/month forward into next year; periodic/one-time keep the full date picker.
+  const baseYm = (existing?.firstDueDate && /^\d{4}-\d{2}/.test(existing.firstDueDate))
+    ? existing.firstDueDate.slice(0, 7)
+    : budgetMonthKey();
+  const initialDay = existing?.firstDueDate ? Math.min(31, Math.max(1, Number(existing.firstDueDate.slice(8, 10)) || 1)) : 1;
+  const dayInput = el('input', { type: 'number', inputmode: 'numeric', min: '1', max: '31', value: String(initialDay), class: 'tpl-day-input' });
+  const dayRow = el('div', { class: 'field' }, [
+    el('label', { text: 'გადახდის დღე (ყოველი თვის რიცხვი)' }),
+    dayInput,
+    el('div', { class: 'card__sub', text: 'ყოველ თვე ამ რიცხვში ჩამოიჭრება — ძველი გადახდილი თვეების თარიღს არ შეცვლის.' })
+  ]);
+
   const dateInput = fieldInputRaw('date', existing?.firstDueDate || budgetMonthKey() + '-01');
+  const dateRow = labeledField('გადახდის თარიღი', dateInput);
+
+  const clampDate = (ym, d) => {
+    const [y, m] = ym.split('-').map(Number);
+    const last = new Date(y, m, 0).getDate();
+    return `${ym}-${String(Math.min(last, Math.max(1, Math.round(Number(d) || 1)))).padStart(2, '0')}`;
+  };
+  const syncDateMode = () => {
+    const isMonthly = cycleSelect.value === '1';
+    dayRow.hidden = !isMonthly;
+    dateRow.hidden = isMonthly;
+  };
+  dayInput.addEventListener('change', () => {
+    const d = Math.min(31, Math.max(1, Math.round(Number(dayInput.value) || 1)));
+    dayInput.value = String(d);
+    dateInput.value = clampDate(baseYm, d);
+  });
+  dateInput.addEventListener('change', () => {
+    if (dateInput.value && dateInput.value.length >= 10) dayInput.value = String(Number(dateInput.value.slice(8, 10)) || 1);
+  });
+  cycleSelect.addEventListener('change', syncDateMode);
+  syncDateMode();
 
 
   // v20: after saving, the app ASKS whether existing entries (this month / earlier months) change too.
@@ -390,7 +425,8 @@ function openTemplateForm(existing, onSaved) {
     labeledField('ვალუტა', currencySelect),
     eurPreview,
     labeledField('პერიოდულობა', cycleSelect),
-    labeledField('გადახდის თარიღი', dateInput),
+    dayRow,
+    dateRow,
     labeledField('ვინ იხდის (ვისი ანგარიშიდან იჭრება)', accountSelect),
     applyField,
     addNowField
@@ -411,10 +447,18 @@ function openTemplateForm(existing, onSaved) {
     if (!name) { toast('შეავსე სახელი', 'error'); return; }
     const amount = parseAmountInput(amountInput.value);
     if (amount <= 0) { toast('ჩაწერე სწორი თანხა', 'error'); return; }
-    if (!dateInput.value) { toast('აირჩიე თარიღი', 'error'); return; }
-
     const oneTime = cycleSelect.value === 'oneTime';
     const cycleMonths = oneTime ? 1 : Number(cycleSelect.value);
+    const isMonthly = !oneTime && cycleMonths === 1;
+    let resolvedFirstDue = dateInput.value;
+    if (isMonthly) {
+      const dNum = Math.round(Number(dayInput.value));
+      if (!(dNum >= 1 && dNum <= 31)) { toast('ჩაწერე რიცხვი 1-დან 31-მდე', 'error'); return; }
+      resolvedFirstDue = clampDate(baseYm, dNum);
+    } else if (!resolvedFirstDue) {
+      toast('აირჩიე თარიღი', 'error');
+      return;
+    }
 
     let addedTo = null;
     let changedFields = [];
@@ -427,7 +471,7 @@ function openTemplateForm(existing, onSaved) {
         Object.assign(t, {
           name, categoryId: categorySelect.value, type: typeSelect.value,
           amount, currency: currencySelect.value, cycleMonths,
-          firstDueDate: dateInput.value, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, oneTime
+          firstDueDate: resolvedFirstDue, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, oneTime
         });
         changedFields = ['name', 'categoryId', 'type', 'amount', 'currency', 'account', 'toGeorgia', 'firstDueDate'].filter(k => was[k] !== t[k]);
       } else {
@@ -435,7 +479,7 @@ function openTemplateForm(existing, onSaved) {
         draft.templates.push({
           id: savedId, name, categoryId: categorySelect.value, type: typeSelect.value,
           amount, currency: currencySelect.value, cycleMonths,
-          firstDueDate: dateInput.value, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, active: true, oneTime
+          firstDueDate: resolvedFirstDue, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, active: true, oneTime
         });
       }
       if (addNowBox.checked && !addNowBox.disabled && addTemplateToMonth(draft, savedId, addKey)) addedTo = addKey;
@@ -486,7 +530,12 @@ function offerApplyToEntries(tplId, fields, onDone) {
             if (fields.includes('toGeorgia')) t.toGeorgia = !!tp.toGeorgia;
             if (fields.includes('currency') && !t.paid) t.currency = tp.currency;
             if (fields.includes('amount')) t.amountPlanned = tp.amount;
-            if (fields.includes('firstDueDate') && t.dueDate) t.dueDate = `${t.dueDate.slice(0, 8)}${tp.firstDueDate.slice(8, 10)}`;
+            if (fields.includes('firstDueDate') && !t.paid && t.dueDate && tp.firstDueDate) {
+              const [yy, mm] = k.split('-').map(Number);
+              const lastD = new Date(yy, mm, 0).getDate();
+              const newDay = Math.min(lastD, Math.max(1, Number(tp.firstDueDate.slice(8, 10)) || 1));
+              t.dueDate = `${k}-${String(newDay).padStart(2, '0')}`;
+            }
             if (fields.includes('type') && tp.type === 'envelope' && t.kind !== 'envelope' && !t.paid) { t.kind = 'envelope'; t.spends = t.spends || []; }
             n += 1;
           });

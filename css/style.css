@@ -1993,35 +1993,82 @@ button, .btn, .pay-btn, .filter-btn, .icon-btn, .segmented__btn, .tab-bar__item 
 
 .ai-composer {
   display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-.ai-composer__input {
-  flex: 1;
-  min-width: 0;
-  min-height: 48px;
-  max-height: 160px;
-  resize: none;
-  font: inherit;
-  font-size: 1rem;
-  line-height: 1.4;
-  padding: 11px 12px;
-  border-radius: 12px;
+  flex-direction: column;
+  gap: 0;
   border: 1.5px solid var(--border);
+  border-radius: 14px;
   background: var(--surface-2);
-  color: var(--text);
+  overflow: hidden;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-.ai-composer__input:focus {
-  outline: none;
+.ai-composer:focus-within {
   border-color: var(--accent);
   background: var(--surface);
 }
+.ai-composer__input {
+  width: 100%;
+  min-width: 0;
+  min-height: 78px;
+  max-height: 240px;
+  resize: none;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.45;
+  padding: 12px 14px 6px;
+}
+.ai-composer__input:focus {
+  outline: none;
+}
+.ai-composer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 8px 14px;
+}
+.ai-composer__meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
 .ai-composer__send {
-  min-height: 48px;
-  padding: 0 16px;
-  border-radius: 12px;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 10px;
   flex: none;
   white-space: nowrap;
+  font-weight: 700;
+}
+
+/* v24: savings-funded extras badge + monthly template day input */
+.extras__split {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.extras__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip--savings-src {
+  background: rgba(22, 163, 74, 0.13);
+  color: var(--success);
+  border-color: rgba(22, 163, 74, 0.3);
+  font-weight: 600;
+}
+.detail-row--from-savings {
+  border-left: 3px solid var(--success);
+  padding-left: 8px;
+}
+.tpl-day-input {
+  max-width: 110px;
 }
 
 /* Thread history modal */

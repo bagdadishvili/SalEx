@@ -236,8 +236,8 @@ const fieldList = Object.entries(RECORD_FIELDS).map(([k, v]) => `${k}: ${v.join(
 export const TOOL_DEFS = [
   { name: 'read', description: 'Read any data (free, runs at once). what: overview = all months in short; month = one month in full; categories; templates; settings; record = one record as JSON (type + id; month for a transaction); search = find by name in all months, templates and categories (query); checks = data problems found by the app.',
     params: P({ what: S('what to read', ['overview', 'month', 'categories', 'templates', 'settings', 'record', 'search', 'checks']), month: MONTH, type: S('record type', ['transaction', 'template', 'category', 'month', 'settings']), id: S('record id'), query: S('text to search') }, ['what']) },
-  { name: 'add_expense', description: 'Record a new expense in a month (paid by default, because it already happened).',
-    params: P({ month: MONTH, name: S('what it was, in Georgian'), amount: N('amount'), currency: S('currency', ['EUR', 'GEL']), category_id: S('category id'), account: ACC, paid: B('already paid? default true'), to_georgia: B('sent to Georgia'), note: S('optional') }, ['name', 'amount', 'category_id']) },
+  { name: 'add_expense', description: 'Record a new expense in a month (paid by default, because it already happened). Pass from_envelope (envelope id) if bought from a food/fuel budget as an extra.',
+    params: P({ month: MONTH, name: S('what it was, in Georgian'), amount: N('amount'), currency: S('currency', ['EUR', 'GEL']), category_id: S('category id'), account: ACC, paid: B('already paid? default true'), to_georgia: B('sent to Georgia'), date: S('YYYY-MM-DD (optional)'), from_envelope: S('envelope txn id if extra from food/fuel (optional)'), note: S('optional') }, ['name', 'amount', 'category_id']) },
   { name: 'spend_from_savings', description: 'Money taken OUT of a savings category to pay an expense: records it as paid and lowers that saving\'s balance. Never edit the savings transfer instead.',
     params: P({ month: MONTH, savings_category_id: S('savings category id'), amount: N('EUR'), name: S('what it was spent on'), category_id: S('category of the expense itself (not savings)'), account: ACC }, ['savings_category_id', 'amount', 'name']) },
   { name: 'budget', description: 'A spend-as-you-go budget (envelope: food, fuel…). op spend = a purchase; left = how much is LEFT now (spent is worked out); all_spent = count the rest (or amount) as spent; move = move amount of budget to another budget (to_id) in the same month.',
@@ -269,7 +269,7 @@ function parseFields(v) {
 
 /** Write tools → app actions (actions.js). Each returns a Georgian one-line description. */
 const WRITE = {
-  add_expense: (d, k, i, A) => ACTIONS.addExpense(d, k, { name: i.name, amount: i.amount, currency: i.currency === 'GEL' ? 'GEL' : 'EUR', categoryId: A.r(i.category_id), account: i.account, paid: i.paid !== false, toGeorgia: !!i.to_georgia, note: i.note || '' }),
+  add_expense: (d, k, i, A) => ACTIONS.addExpense(d, k, { name: i.name, amount: i.amount, currency: i.currency === 'GEL' ? 'GEL' : 'EUR', categoryId: A.r(i.category_id), account: i.account, paid: i.paid !== false, toGeorgia: !!i.to_georgia, date: i.date || null, fromEnvelope: i.from_envelope ? A.r(i.from_envelope) : null, note: i.note || '' }),
   spend_from_savings: (d, k, i, A) => ACTIONS.spendFromSavings(d, k, { savingsCategoryId: A.r(i.savings_category_id), amount: i.amount, name: i.name, categoryId: i.category_id ? A.r(i.category_id) : null, account: i.account || null }),
   budget: (d, k, i, A) => {
     const id = A.r(i.envelope_id);

@@ -324,20 +324,24 @@ export function renderAssistant(root) {
     class: 'ai-composer__input',
     placeholder: 'მიწერე AI-ს… მაგ.: კვებაში 35 € დავხარჯე',
     'aria-label': 'შეტყობინება AI-ს',
-    rows: '2'
+    rows: '3'
   });
-  const send = el('button', { type: 'button', class: 'btn btn--primary ai-composer__send', text: 'გაგზავნა' });
+  const send = el('button', { type: 'button', class: 'btn btn--primary btn--sm ai-composer__send', text: 'გაგზავნა' });
+  const composerMeta = plain('span', 'ai-composer__meta', '');
 
   function autoSizeBox() {
     box.style.height = 'auto';
-    box.style.height = `${Math.min(160, Math.max(48, box.scrollHeight || 48))}px`;
+    box.style.height = `${Math.min(240, Math.max(78, box.scrollHeight || 78))}px`;
   }
   box.addEventListener('input', autoSizeBox);
 
   chatCard.append(
     threadBar,
     log,
-    el('div', { class: 'ai-input ai-composer' }, [box, send]),
+    el('div', { class: 'ai-input ai-composer' }, [
+      box,
+      el('div', { class: 'ai-composer__bar' }, [composerMeta, send])
+    ]),
     usageLine
   );
   container.appendChild(chatCard);
@@ -476,6 +480,8 @@ export function renderAssistant(root) {
     });
 
     threadBar.append(info, el('div', { class: 'ai-thread-bar__actions' }, [historyBtn, newBtn]));
+    const ap = activeProvider();
+    composerMeta.textContent = `${shortModelName(ap.model) || ap.label} · ${monthText}`;
   }
 
   function drawLog() {
@@ -666,6 +672,7 @@ export function renderAssistant(root) {
         }
       });
       if (writes.length) {
+        if (!res.text) t.view.push({ who: 'ai', text: 'გავამზადე შემდეგი ცვლილებები — გადახედე ქვემოთ და დაადასტურე ✓-ით, ან მომწერე თუ რამე შევცვალო:' });
         t.view.push({ type: 'proposal', key, calls: writes.map(c => ({ ...c, checked: true, ...describeCall(getState(), key, c, aliases) })) });
         t.pending.push(...results);
         return;

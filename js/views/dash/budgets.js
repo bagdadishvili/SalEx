@@ -3,11 +3,11 @@
 
 import { getState, updateState, budgetMonthKey, daysLeftInBudget, todayISO } from '../../state.js';
 import {
-  formatMoney, parseAmountInput, isEnvelope, isExtra, envelopeSpent, envelopeExtras, envelopeUsed, txnRemainingEur, FREE_BUCKET_ID
+  formatMoney, parseAmountInput, isEnvelope, isExtra, isFromSavings, envelopeSpent, envelopeExtras, envelopeUsed, txnRemainingEur, FREE_BUCKET_ID
 } from '../../calc.js';
 import { envelopeMarkSpent, moveEnvelopeBudget } from '../../actions.js';
 import { el, openModal, toast, undoToast, formatDate } from '../../ui.js';
-import { tx, genitive, dative } from '../../texts.js';
+import { tx, genitive, dative, personTag } from '../../texts.js';
 import { openEnvelopeDialog } from '../../envelope.js';
 import { openTransactionForm } from '../transactions.js';
 import { expanded, progressBar, cardHead } from './shared.js';
@@ -137,11 +137,21 @@ function openMoveBudgetDialog(key, envs, month, rerender) {
 export function extrasCard(ctx) {
   const { month, key, categories, rerender } = ctx;
   const card = el('div', { class: 'card stat-card stat-card--wide extras-card' });
-  const { head, box } = cardHead(tx('card.extras'), 'დაუგეგმავი შენაძენები (ტანსაცმელი, აფთიაქი…) აქ ჩაწერე — აკლდება იმ ბიუჯეტს, რომლის ფულიდანაც იყიდე.', true);
+  const { head, box } = cardHead(tx('card.extras'), 'დაუგეგმავი შენაძენები (ტანსაცმელი, აფთიაქი…) — აქ ჩანს როგორც ყოველდღიური ბიუჯეტიდან, ისე დანაზოგიდან დახარჯული (💰 ნიშნით). დანაზოგიდან დახარჯული კვების ბიუჯეტს არ აკლდება.', true);
   card.appendChild(head);
-  const extras = month.transactions.filter(isExtra).sort((a, b) => (b.paidAt || '').localeCompare(a.paidAt || ''));
-  const total = extras.reduce((acc, t) => acc + (t.amountActual ?? t.amountPlanned ?? 0), 0);
+  const envExtras = month.transactions.filter(isExtra);
+  const savExtras = month.transactions.filter(isFromSavings);
+  const extras = [...envExtras, ...savExtras].sort((a, b) => (b.paidAt || '').localeCompare(a.paidAt || ''));
+  const envTotal = envExtras.reduce((acc, t) => acc + (t.amountActual ?? t.amountPlanned ?? 0), 0);
+  const savTotal = savExtras.reduce((acc, t) => acc + (t.amountActual ?? t.amountPlanned ?? 0), 0);
+  const total = envTotal + savTotal;
   card.appendChild(el('div', { class: 'stat-card__value tabular-nums', text: formatMoney(total, 'EUR') }));
+  if (savTotal > 0) {
+    const splitParts = [];
+    if (envTotal > 0) splitParts.push(`🛒 ბიუჯეტიდან: ${formatMoney(envTotal, 'EUR', 0)}`);
+    splitParts.push(`💰 დანაზოგიდან: ${formatMoney(savTotal, 'EUR', 0)}`);
+    card.appendChild(el('div', { class: 'stat-card__sub tabular-nums extras__split', text: splitParts.join(' · ') }));
+  }
   if (box) card.appendChild(box);
 
   // quick add: name + amount + where the money came from
@@ -182,9 +192,9 @@ export function extrasCard(ctx) {
     card.appendChild(el('div', { class: 'stat-card__sub', text: 'ამ თვეში დამატებითი ხარჯი ჯერ არ ჩაწერილა.' }));
     return card;
   }
-  // "real food cost" = what was spent from the envelope minus the extras bought with it
+  // "real food cost" = what was spent from the envelope minus the extras bought with it (savings extras never touch food)
   envs.forEach(e => {
-    const fromIt = envelopeExtras(e, extras, month.exchangeRate);
+    const fromIt = envelopeExtras(e, envExtras, month.exchangeRate);
     if (fromIt > 0) {
       const own = envelopeSpent(e);
       card.appendChild(el('div', { class: 'stat-card__sub tabular-nums', text: `🛒 ${e.name}: ${formatMoney(own, e.currency, 0)} + დამატებითი ${formatMoney(fromIt, e.currency, 0)} = ${formatMoney(own + fromIt, e.currency, 0)} / ${formatMoney(e.amountPlanned, e.currency, 0)}` }));
@@ -198,7 +208,9 @@ export function extrasCard(ctx) {
   if (!open) return card;
   const list = el('div', { class: 'extras__list' });
   extras.forEach(x => {
-    const env = envs.find(e => e.id === x.fromEnvelope);
+    const fromSav = isFromSavings(x);
+    const env = !fromSav ? envs.find(e => e.id === x.fromEnvelope) : null;
+    const savCat = fromSav ? categories.find(c => c.id === x.fromSavings) : null;
     const edit = el('button', { type: 'button', class: 'icon-btn icon-btn--sm', 'aria-label': `${x.name} — რედაქტირება`, text: '✎' });
     edit.addEventListener('click', (e) => { e.stopPropagation(); openTransactionForm(x, key, rerender); });
     const del = el('button', { type: 'button', class: 'icon-btn icon-btn--sm', 'aria-label': `${x.name} — წაშლა`, text: '✕' });
@@ -209,10 +221,17 @@ export function extrasCard(ctx) {
       undoToast('წაიშალა', () => { updateState(d => { delete copy._u; d.months[key].transactions.push(copy); return d; }); rerender(); });
       rerender();
     });
-    list.appendChild(el('div', { class: 'detail-row' }, [
+    const dateStr = formatDate(x.paidAt || x.dueDate).slice(0, 5);
+    const metaNode = fromSav
+      ? el('div', { class: 'detail-row__meta extras__meta' }, [
+          el('span', { text: `${dateStr} · ` }),
+          el('span', { class: 'chip chip--savings-src', text: `💰 დანაზოგიდან${savCat ? ` · ${savCat.name} (${personTag(savCat.owner || x.account || 'shared')})` : ''}` })
+        ])
+      : el('div', { class: 'detail-row__meta', text: `${dateStr}${env ? ` · 🛒 ${genitive(env.name)} ფულიდან` : ' · ცალკე'}` });
+    list.appendChild(el('div', { class: `detail-row${fromSav ? ' detail-row--from-savings' : ''}` }, [
       el('div', { class: 'detail-row__name', text: x.name }),
       el('div', { class: 'detail-row__amount tabular-nums', text: formatMoney(x.amountActual ?? x.amountPlanned, 'EUR') }),
-      el('div', { class: 'detail-row__meta', text: `${formatDate(x.paidAt || x.dueDate).slice(0, 5)}${env ? ` · ${genitive(env.name)} ფულიდან` : ' · ცალკე'}` }),
+      metaNode,
       el('div', { class: 'detail-row__acts' }, [edit, del])
     ]));
   });

@@ -35,20 +35,27 @@ function needCategory(draft, id) {
 }
 const ACC = (a) => (['shared', 'giorgi', 'nino'].includes(a) ? a : 'shared');
 
-/** A new expense in the month (paid by default — it already happened). */
-export function addExpense(draft, key, { name, amount, categoryId, account = 'shared', currency = 'EUR', paid = true, toGeorgia = false, note = '', date = null }) {
+/** A new expense in the month (paid by default — it already happened). Supports envelope extras (`fromEnvelope`). */
+export function addExpense(draft, key, { name, amount, categoryId, account = 'shared', currency = 'EUR', paid = true, toGeorgia = false, note = '', date = null, fromEnvelope = null }) {
   const m = needMonth(draft, key);
   const v = needAmount(amount);
   needCategory(draft, categoryId);
   if (!String(name || '').trim()) throw new Error('ხარჯს სახელი სჭირდება');
   const d = date || todayISO();
-  m.transactions.push({
-    id: uid('txn'), templateId: null, name: String(name).trim().slice(0, 80), categoryId,
+  let env = null;
+  if (fromEnvelope) {
+    env = needTxn(m, fromEnvelope);
+    if (!isEnvelope(env)) throw new Error('არჩეული ჩანაწერი ბიუჯეტი (კვება/საწვავი) არ არის');
+  }
+  const txn = {
+    id: uid(env ? 'txn_extra' : 'txn'), templateId: null, name: String(name).trim().slice(0, 80), categoryId,
     owner: ACC(account), account: ACC(account), toGeorgia: !!toGeorgia, currency: currency === 'GEL' ? 'GEL' : 'EUR',
     amountPlanned: v, amountActual: paid ? v : null, paid: !!paid, paidAt: paid ? d : null, rateAtPayment: null,
     dueDate: d, note: note || ''
-  });
-  return `➕ ${name}: ${formatMoney(v, currency)}${paid ? ' (გადახდილი)' : ''}`;
+  };
+  if (env) { txn.kind = 'extra'; txn.fromEnvelope = env.id; txn.paid = true; txn.amountActual = v; txn.paidAt = d; }
+  m.transactions.push(txn);
+  return `➕ ${name}: ${formatMoney(v, currency)}${env ? ` (${env.name})` : (paid ? ' (გადახდილი)' : '')}`;
 }
 
 /**
@@ -244,7 +251,12 @@ const FIELDS = {
   },
   month: {
     exchangeRate: (v) => { const n = Number(v); if (!(n > 0 && n < 100)) throw new Error('კურსი 0-ზე მეტი'); return Math.round(n * 10000) / 10000; },
-    salaryDate: isoDate
+    salaryDate: isoDate,
+    closedAt: (v) => {
+      if (v === null || v === '' || v === false) return null;
+      if (v === true) return new Date().toISOString();
+      return String(v).slice(0, 32);
+    }
   },
   settings: {
     salaryDay: int(0, 31), theme: oneOf('light', 'dark'), fontScale: oneOf('small', 'medium', 'large'), accentColor: color,
