@@ -1,10 +1,10 @@
 // views/dash/shared.js — pieces every dashboard card uses: inline number field, progress bar,
 // the compact stat card, the green "done" look, and "tap a card → its entries open below".
 
-import { formatMoney, parseAmountInput, isEnvelope, envelopeUsed, txnAmountEur, txnPlannedEur, isTwoStep } from '../../calc.js';
-import { el, formatDate, infoTip } from '../../ui.js';
-import { tx, personTag } from '../../texts.js';
-import { payButton, openTransactionForm } from '../transactions.js';
+import { parseAmountInput } from '../../calc.js';
+import { el, infoTip } from '../../ui.js';
+import { tx } from '../../texts.js';
+import { entryRow, openTransactionForm } from '../transactions.js';
 import { navigate } from '../../app.js';
 
 /** Which expandable cards are open (kept while the app runs, so a redraw keeps them open). */
@@ -65,36 +65,8 @@ export function markDone(card, text) {
 }
 
 /**
- * One entry inside an opened card. Layout (CSS grid): the name always gets the full first line
- * next to the amount; who/date and the buttons go below — so two buttons ("⇄ გადატანა",
- * "○ ჩამოჭრა") never squeeze the name. Wide cards put everything on one line.
- */
-export function detailRow(tr, ctx) {
-  const { month, key, categories, rerender } = ctx;
-  const cur = tr.currency;
-  const env = isEnvelope(tr);
-  const two = isTwoStep(tr, categories);
-  const shown = tr.paid ? (tr.amountActual ?? tr.amountPlanned) : tr.amountPlanned;
-  const meta = [personTag(tr.account)];
-  if (tr.dueDate && !env) meta.push(formatDate(tr.dueDate).slice(0, 5));
-  if (env) meta.push(`დახარჯულია ${formatMoney(envelopeUsed(tr, month.transactions, month.exchangeRate), cur, 0)}`);
-  if (two && !tr.paid && tr.transferredAt) meta.push(`⇄ გადატანილია ${formatDate(tr.transferredAt).slice(0, 5)}`);
-  const editBtn = el('button', { type: 'button', class: 'icon-btn icon-btn--sm', 'aria-label': `${tr.name} — რედაქტირება`, text: '✎' });
-  editBtn.addEventListener('click', (e) => { e.stopPropagation(); openTransactionForm(tr, key, rerender); });
-  return el('div', { class: 'detail-row' + (tr.paid ? ' detail-row--paid' : '') + (two ? ' detail-row--two' : '') }, [
-    el('div', { class: 'detail-row__name', text: tr.name }),
-    el('div', { class: 'detail-row__amount tabular-nums' }, [
-      el('div', { text: formatMoney(shown, cur) }),
-      cur === 'GEL' ? el('div', { class: 'detail-row__sub', text: `≈ ${formatMoney(txnAmountEur(tr, month.exchangeRate) || txnPlannedEur(tr, month.exchangeRate), 'EUR', 0)}` }) : null
-    ]),
-    el('div', { class: 'detail-row__meta', text: meta.join(' · ') }),
-    el('div', { class: 'detail-row__acts' }, [payButton(tr, month, rerender), editBtn])
-  ]);
-}
-
-/**
  * Makes a card expandable: a tap on the card (or "▼ N ხარჯი") shows all its entries under it,
- * each with its pay button(s) and ✎ edit, plus "+ ახალი ხარჯი აქ".
+ * the same rows as on the expenses page (tap = edit), plus "+ ახალი ხარჯი აქ".
  */
 export function attachDetails(card, id, ctx, filterFn, preset = null) {
   const { month, key, rerender } = ctx;
@@ -115,7 +87,7 @@ export function attachDetails(card, id, ctx, filterFn, preset = null) {
 
   const box = el('div', { class: 'card-details' });
   if (!txns.length) box.appendChild(el('div', { class: 'card__sub', text: 'ამ თვეში ჩანაწერი არ არის.' }));
-  txns.forEach(tr => box.appendChild(detailRow(tr, ctx)));
+  box.appendChild(el('div', { class: 'card-list' }, txns.map(tr => entryRow(tr, month, key, ctx.categories, rerender))));
   const actions = el('div', { class: 'btn-row card-details__actions' });
   if (preset) {
     const add = el('button', { type: 'button', class: 'btn btn--secondary btn--sm', text: '+ ახალი ხარჯი აქ' });

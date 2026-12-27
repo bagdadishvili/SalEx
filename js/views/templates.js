@@ -13,7 +13,7 @@ import { tx, personTag } from '../texts.js';
 import { getUiPref, setUiPref } from '../monthNav.js';
 import { isOn } from '../features.js';
 import { forecastTemplate } from '../insights.js';
-import { renderFab, tapToOpen, payerChip, georgiaChip, categoryChips, TEMPLATE_GROUPS, groupOfTemplate, categoryOptions, PAYER_LABELS } from '../components.js';
+import { renderFab, listRow, TEMPLATE_GROUPS, groupOfTemplate, categoryOptions, PAYER_LABELS } from '../components.js';
 
 const TYPE_LABELS = { fixed: 'ფიქსირებული', variable: 'ცვლადი', envelope: '🛒 ყოველდღიური ბიუჯეტი' };
 
@@ -41,13 +41,13 @@ function nextDueMonth(tpl) {
 }
 
 /** 📈 v20: average of the last paid months and the latest change (variable bills, or a fixed one that drifted). */
-function forecastChip(state, tpl) {
+function forecastNote(state, tpl) {
   if (!isOn('forecast') || tpl.type === 'envelope' || !tpl.active) return null;
   const f = forecastTemplate(state.months, tpl, budgetMonthKey());
   if (!f) return null;
   if (tpl.type !== 'variable' && Math.abs(f.avg - tpl.amount) < Math.max(0.5, tpl.amount * 0.01)) return null;
   const arrow = Math.abs(f.changePct) < 1 ? '' : f.changePct > 0 ? ` ↑${Math.round(f.changePct)}%` : ` ↓${Math.round(-f.changePct)}%`;
-  return el('span', { class: 'chip chip--forecast', title: `ბოლო ${f.n} თვის საშუალო; ↑↓ = ბოლო გადახდა წინასთან შედარებით`, text: `📈 საშ. ${formatMoney(f.avg, tpl.currency, 0)}${arrow}` });
+  return { title: `ბოლო ${f.n} თვის საშუალო; ↑↓ = ბოლო გადახდა წინასთან შედარებით`, text: `📈 საშ. ${formatMoney(f.avg, tpl.currency, 0)}${arrow}` };
 }
 
 export function renderTemplates(root) {
@@ -100,7 +100,7 @@ export function renderTemplates(root) {
   const payerSel = sel('payer', [['all', '👥 ყველა'], ['shared', personTag('shared')], ['giorgi', personTag('giorgi')], ['nino', personTag('nino')]]);
   const statusSel = sel('status', [['active', 'აქტიური'], ['inactive', 'გამორთული'], ['all', 'ყველა']]);
   const sortSel = sel('sort', [['group', '↕ ჯგუფებით'], ['name', '↕ სახელით (ა-ჰ)'], ['amountDesc', '↕ თანხით (დიდიდან)'], ['amountAsc', '↕ თანხით (პატარიდან)'], ['next', '↕ შემდეგი გადახდით']]);
-  // v25: search + "prepare the month" on one line, the four filters on one line that scrolls sideways
+  // search + "prepare the month" on one line, the four filters as a 2 × 2 block (v26: no sideways scrolling)
   container.appendChild(el('div', { class: 'list-tools' }, [search, nextBtn]));
   container.appendChild(el('div', { class: 'tpl-toolbar' }, [groupSel, payerSel, statusSel, sortSel]));
 
@@ -157,7 +157,7 @@ export function renderTemplates(root) {
         const isClosed = closed.has(groupKey) && !q;
         const title = el('button', { type: 'button', class: 'tpl-group-title tpl-group-title--btn', 'aria-expanded': String(!isClosed) }, [
           el('span', { text: `${isClosed ? '▸' : '▾'} ${groupTitle}` }),
-          el('span', { class: 'tabular-nums', text: `≈ ${formatMoney(groupTotal, 'EUR', 0)} / თვე · ${inGroup.length}` })
+          el('span', { class: 'tabular-nums', title: String(inGroup.length), text: `≈ ${formatMoney(groupTotal, 'EUR', 0)} / თვე` })
         ]);
         title.addEventListener('click', () => { if (closed.has(groupKey)) closed.delete(groupKey); else closed.add(groupKey); setUiPref('tplClosed', [...closed]); draw(); });
         list.appendChild(title);
@@ -175,27 +175,19 @@ export function renderTemplates(root) {
 
     function renderRow(tpl, groupKey) {
       const cat = state.categories.find(c => c.id === tpl.categoryId);
-      // Inside the "essentials" / "Georgia" groups the main-category chip would only repeat the group.
-      const showCategory = !((groupKey === 'essentials' || groupKey === 'georgia') && cat && !cat.parentId && cat.goalType !== 'min');
       const cycleLabel = tpl.oneTime ? 'ერთჯერადი' : (CYCLE_OPTIONS.find(c => c.value === tpl.cycleMonths)?.label || `${tpl.cycleMonths} თვეში ერთხელ`);
       const nextMonth = tpl.active ? nextDueMonth(tpl) : null;
 
-      const row = el('div', { class: 'row' + (tpl.active ? '' : ' row--off') });
-      const next = nextMonth ? `შემდეგი: ${monthLabel(nextMonth)}` : (tpl.active ? '' : 'გამორთულია');
-      const meta = el('div', { class: 'row__meta' }, [
-        payerChip(tpl.account),
-        ...(showCategory && !(cat && cat.name === tpl.name) ? categoryChips(state.categories, tpl.categoryId) : []),
-        tpl.toGeorgia && groupKey !== 'georgia' ? georgiaChip() : null,
-        tpl.type === 'variable' ? el('span', { class: 'chip', text: TYPE_LABELS[tpl.type] }) : null,
-        tpl.cycleMonths > 1 || tpl.oneTime ? el('span', { class: 'chip', text: cycleLabel }) : null,
-        forecastChip(state, tpl),
-        next ? el('span', { text: next }) : null
-      ]);
-
-      const amount = el('div', { class: 'row__amount tabular-nums' }, [
-        el('div', { text: formatMoney(tpl.amount, tpl.currency) }),
-        tpl.currency === 'GEL' ? el('div', { class: 'row__amount-sub tabular-nums', text: `≈ ${formatMoney(gelToEur(tpl.amount, previewRate), 'EUR')}` }) : null
-      ]);
+      // the date = the next payment (its month + the template's day); the word "next" is its tooltip
+      const day = (tpl.firstDueDate || '').slice(8, 10);
+      const date = tpl.type === 'envelope' ? '🛒' : nextMonth && day ? `${day}.${nextMonth.slice(5, 7)}` : '';
+      const forecast = forecastNote(state, tpl);
+      const note = tpl.active ? [
+        tpl.currency === 'GEL' ? `≈ ${formatMoney(gelToEur(tpl.amount, previewRate), 'EUR', 0)}` : '',
+        tpl.toGeorgia && groupKey !== 'georgia' ? '📤' : '',
+        tpl.cycleMonths > 1 || tpl.oneTime ? cycleLabel : '',
+        forecast ? forecast.text : ''
+      ].filter(Boolean).join(' · ') : 'გამორთულია';
 
       const curKey = budgetMonthKey();
       const inCurrent = !!state.months[curKey]?.transactions.some(t => t.templateId === tpl.id);
@@ -208,13 +200,14 @@ export function renderTemplates(root) {
         draw();
       });
 
-      // v25: a tap opens the edit form; "switch off" and "delete" are there
-      const openBtn = tapToOpen(row, () => openTemplateForm(tpl, draw));
-      row.append(
-        el('div', { class: 'row__line' }, [el('div', { class: 'row__name', text: tpl.name }), amount, openBtn]),
-        el('div', { class: 'row__line row__line--sub' }, [meta, el('div', { class: 'row__actions' }, [addMonthBtn])])
-      );
-      list.appendChild(row);
+      // a tap opens the edit form; "switch off" and "delete" are there
+      list.appendChild(listRow({
+        name: tpl.name, color: cat?.color, colorTitle: cat?.name,
+        amount: formatMoney(tpl.amount, tpl.currency),
+        date, dateTitle: nextMonth ? `შემდეგი: ${monthLabel(nextMonth)}` : null,
+        payer: tpl.account, note, noteTitle: forecast ? forecast.title : null,
+        action: addMonthBtn, open: () => openTemplateForm(tpl, draw), cls: tpl.active ? '' : 'row--off'
+      }));
     }
   }
 

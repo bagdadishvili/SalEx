@@ -122,11 +122,12 @@ export function renderDashboard(root) {
     const dash = computeDashboard(month, categories, settings);
 
     cardsWrap.innerHTML = '';
-    if (settings.newMonthMode !== 'auto') {
-      prepareCards(state, key, (k) => openPrepareWizard(k, () => goToMonth(k)), draw).forEach(c => cardsWrap.appendChild(c));
-    }
     const hidden = new Set(settings.hiddenCards || []);
     const section = getUiPref('dashSection', 'main');
+    // v26: the reminder is a task, so it stands on the main section only (not above money and charts)
+    if (settings.newMonthMode !== 'auto' && (section === 'main' || section === 'all')) {
+      prepareCards(state, key, (k) => openPrepareWizard(k, () => goToMonth(k)), draw).forEach(c => cardsWrap.appendChild(c));
+    }
     const order = effectiveCardOrder(settings, categories)
       .filter(k => !hidden.has(k) && cardEnabled(k, settings) && (section === 'all' || sectionOf(k) === section));
     const ctx = { month, key, dash, categories, settings, state, rerender: draw, goToMonth };

@@ -176,12 +176,12 @@ function renderPlan(wrap, redraw) {
     const hint = isSaving ? `ამ თვეში ჩანაწერებით: ${formatMoney(plannedHere, 'EUR', 0)}` : `ამ თვის ხარჯები: ${formatMoney(plannedHere, 'EUR', 0)}`;
     const row = el('div', { class: 'plan-row' + (cat ? ' row' : '') + (depth ? ' plan-row--child' : '') }, [
       planName(label, color),
-      el('div', { class: 'plan-row__inputs' }, [input, unit]),
-      el('div', { class: 'plan-row__hint tabular-nums', 'data-noedit': '' }, [
+      el('div', { class: 'plan-row__who', 'data-noedit': '' }, [
         ownerChip(owner),
-        cat && !cat.parentId ? el('span', { text: cat.goalType === 'min' ? 'მინ.' : 'მაქს.' }) : null,
-        ref.cat ? el('span', { text: hint }) : null
+        cat && !cat.parentId ? el('span', { text: cat.goalType === 'min' ? 'მინ.' : 'მაქს.' }) : null
       ]),
+      el('div', { class: 'plan-row__inputs' }, [input, unit]),
+      el('div', { class: 'plan-row__hint tabular-nums', 'data-noedit': '', text: ref.cat ? hint : '' }),
       other
     ]);
     if (cat) row.appendChild(tapToOpen(row, () => openCategoryForm(cat, redraw)));
@@ -195,7 +195,7 @@ function renderPlan(wrap, redraw) {
   const addPlainRow = (cat) => {
     const row = el('div', { class: 'row plan-row' }, [
       planName(cat.name, cat.color),
-      el('div', { class: 'plan-row__hint', 'data-noedit': '' }, [
+      el('div', { class: 'plan-row__who', 'data-noedit': '' }, [
         ownerChip(cat.owner), parentLabel(state, cat) ? el('span', { text: parentLabel(state, cat) }) : null
       ])
     ]);

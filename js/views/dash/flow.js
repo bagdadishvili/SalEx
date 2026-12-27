@@ -4,11 +4,11 @@
 import { updateState, todayISO, budgetMonthKey } from '../../state.js';
 import { formatMoney, isTwoStep } from '../../calc.js';
 import { paydaySteps, calendarItems, bankCheck } from '../../insights.js';
-import { el, toast, undoToast, formatDate } from '../../ui.js';
+import { el, toast, undoToast } from '../../ui.js';
 import { tx, personTag } from '../../texts.js';
 import { getUiPref } from '../../monthNav.js';
 import { expanded, markDone, inlineNumberField, cardHead } from './shared.js';
-import { payButton, openTransactionForm } from '../transactions.js';
+import { entryRow } from '../transactions.js';
 
 const STEP_LABEL = {
   toShared: '➡️ საერთო ანგარიშზე',
@@ -97,26 +97,19 @@ export function calendarCard(ctx) {
     card.appendChild(el('div', { class: 'stat-card__sub', text: 'მომდევნო 10 დღეში ჩამოსაჭრელი არაფერია.' }));
     return card;
   }
+  const late = items.filter(x => x.daysTo < 0).length;
+  const notMoved = items.filter(x => x.warn).length;
+  if (late || notMoved) card.appendChild(el('div', { class: 'fact-line text-danger' }, [
+    late ? el('span', { text: `ვადაგასული: ${late}` }) : null,
+    notMoved ? el('span', { text: `⚠️ ჯერ არ არის გადატანილი: ${notMoved}` }) : null
+  ]));
   const open = expanded.has('calendar');
-  const list = el('div', { class: 'cal-list' });
-  const dayLabel = (d) => (d < 0 ? 'ვადაგასული' : d === 0 ? 'დღეს' : d === 1 ? 'ხვალ' : `${d} დღეში`);
+  const list = el('div', { class: 'card-list' });
+  const dayLabel = (d) => (d < 0 ? null : d === 0 ? 'დღეს' : d === 1 ? 'ხვალ' : `${d} დღეში`);
   (open ? items : items.slice(0, 4)).forEach(x => {
-    const status = x.t.transferredAt ? '⇄ გადატანილია' : x.warn ? '⚠️ ჯერ არ არის გადატანილი' : '';
-    const rowEl = el('div', { class: 'cal-row cal-row--interactive' + (x.overdue || x.warn ? ' cal-row--warn' : '') }, [
-      el('div', { class: 'cal-row__date tabular-nums' }, [el('strong', { text: formatDate(x.t.dueDate).slice(0, 5) }), el('span', { text: dayLabel(x.daysTo) })]),
-      el('div', { class: 'cal-row__main' }, [
-        el('div', { class: 'cal-row__name', text: x.t.name }),
-        el('div', { class: 'detail-row__meta', text: [personTag(x.t.account || 'shared'), status].filter(Boolean).join(' · ') })
-      ]),
-      el('div', { class: 'cal-row__amount tabular-nums', text: formatMoney(x.t.amountPlanned, x.t.currency, 0) }),
-      el('div', { class: 'cal-row__acts' }, [payButton(x.t, month, rerender)])
-    ]);
-    rowEl.addEventListener('click', (e) => {
-      if (document.body.classList.contains('text-edit-mode')) return;
-      if (e.target.closest('button, input, select, a, label')) return;
-      openTransactionForm(x.t, key, rerender);
-    });
-    list.appendChild(rowEl);
+    list.appendChild(entryRow(x.t, month, key, categories, rerender, {
+      amountSub: dayLabel(x.daysTo), cls: 'cal-row--interactive' + (x.warn ? ' row--warn' : '')
+    }));
   });
   card.appendChild(list);
   if (items.length > 4) {

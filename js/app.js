@@ -48,14 +48,14 @@ export function navigate(route) {
 /**
  * Bottom menu (v20): every tab name is shown in FULL on one line — never cut with "…" and never
  * split. Tabs take the width their name needs, and if the names still do not fit, the font
- * shrinks a little until every name fits (v25: starts from 13 px; about 12 px on a 360 px phone).
+ * shrinks a little until every name fits (v26: starts from 10 px, so all six fit with air between them).
  */
 let fitTimer = null;
 function fitNavLabels() {
   if (!tabBar || (window.matchMedia && window.matchMedia('(min-width: 860px)').matches)) { tabBar && tabBar.style.removeProperty('--tab-label-size'); return; }
   const labels = [...tabBar.querySelectorAll('.tab-bar__label')];
   const overflow = () => labels.some(l => l.scrollWidth > l.clientWidth + 0.5) || tabBar.scrollWidth > tabBar.clientWidth + 0.5;
-  let size = 13;
+  let size = 10;
   tabBar.style.setProperty('--tab-label-size', `${size}px`);
   while (overflow() && size > 8.5) {
     size -= 0.25;
@@ -391,7 +391,7 @@ function askNewText(key, current, def) {
 }
 
 /** Shown in Settings; bump together with CACHE_VERSION in sw.js. */
-export const APP_VERSION = '25';
+export const APP_VERSION = '26';
 
 export { applyAppearance };
 

@@ -21,7 +21,7 @@ export const TEXT_GROUPS = [
     'tab.templates': 'შაბლონები',
     'tab.categories': 'გეგმა',
     'tab.settings': 'პარამეტრები',
-    'tab.assistant': 'AI'
+    'tab.assistant': 'ასისტენტი'
   }],
   ['cards', '🧩 მთავარი ეკრანის ბარათები', {
     'card.summary': '📊 თვის მიმოხილვა',

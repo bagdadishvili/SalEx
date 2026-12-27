@@ -5,6 +5,7 @@ import { computeSavingsOverview, formatMoney, parseAmountInput, savingsCategorie
 import { spendFromSavings } from '../../actions.js';
 import { el, openModal, toast, undoToast } from '../../ui.js';
 import { tx, personTag } from '../../texts.js';
+import { payerChip } from '../../components.js';
 import { expanded, markDone } from './shared.js';
 import { categoryCard } from './blocks.js';
 import { isOn } from '../../features.js';
@@ -32,26 +33,35 @@ export function savingsCard(ctx) {
     const done = r.open <= 0.5;
     const cat = categories.find(c => c.id === r.id);
     const g = goalsOn ? goalProgress(cat, r.balance, ctx.key) : null;
-    let goalRow = null;
+    let goalBox = null;
     if (goalsOn) {
-      const goalBtn = el('button', { type: 'button', class: 'link-btn', text: g ? `🎯 ${m0(g.goal)}${g.by ? ` · ${g.by.slice(5, 7)}.${g.by.slice(0, 4)}-მდე` : ''}` : '🎯 მიზნის დამატება' });
+      const goalBtn = el('button', { type: 'button', class: 'link-btn', title: 'მიზნის დამატება' }, g
+        ? [el('span', { text: `🎯 ${m0(g.goal)}${g.by ? ` · ${g.by.slice(5, 7)}.${g.by.slice(0, 4)}-მდე` : ''}` })]
+        : [el('span', { 'aria-hidden': 'true', text: '🎯' }), el('span', { class: 'sr-only', text: 'მიზნის დამატება' })]);
       goalBtn.addEventListener('click', (e) => { e.stopPropagation(); openGoalDialog(cat, ctx); });
-      goalRow = el('div', { class: 'goal-row' }, [
+      goalBox = [goalBtn, !g ? null : el('div', { class: 'goal-row' }, [
         goalBtn,
-        g ? el('span', { class: 'detail-row__meta tabular-nums' + (g.late ? ' text-danger' : ''), text: `${Math.round(g.pct)}%${g.left > 0.5 ? ` · აკლია ${m0(g.left)}` : ' ✓'}${g.perMonth ? ` · თვეში ${m0(g.perMonth)}` : ''}` }) : null,
-        g ? el('div', { class: 'goal-bar' }, [el('div', { class: 'goal-bar__fill', style: `width:${g.pct}%` })]) : null
-      ]);
+        el('span', { class: 'detail-row__meta tabular-nums' + (g.late ? ' text-danger' : ''), text: `${Math.round(g.pct)}%${g.left > 0.5 ? ` · აკლია ${m0(g.left)}` : ' ✓'}${g.perMonth ? ` · თვეში ${m0(g.perMonth)}` : ''}` }),
+        el('div', { class: 'goal-bar' }, [el('div', { class: 'goal-bar__fill', style: `width:${g.pct}%` })])
+      ])];
     }
     list.appendChild(el('div', { class: 'savings-item' + (done ? ' savings-item--done' : '') }, [
-      el('span', { class: 'savings-item__icon', text: done ? '✓' : '⏳' }),
-      el('div', { class: 'savings-item__main' }, [
-        el('div', { class: 'savings-item__name', text: r.name }),
-        el('div', { class: 'detail-row__meta', text: [personTag(r.owner), TERM[r.term],
-          r.withdrawn > 0.004 ? `💸 დაიხარჯა ${m0(r.withdrawn)}` : '',
-          r.balance !== null ? `ნაშთი სულ ${m0(r.balance)}` : ''].filter(Boolean).join(' · ') }),
-        goalRow
+      el('div', { class: 'row__line' }, [
+        el('span', { class: 'savings-item__icon', text: done ? '✓' : '⏳' }),
+        el('div', { class: 'row__name', title: r.name, text: r.name }),
+        goalBox && !goalBox[1] ? goalBox[0] : null
       ]),
-      el('div', { class: 'savings-item__amount tabular-nums', text: `${m0(r.done)} / ${m0(r.planned)}` })
+      el('div', { class: 'row__line savings-item__line' }, [
+        el('span', { class: 'row__meta' }, [payerChip(r.owner)]),
+        // the term is not repeated when the name already says it
+        el('span', { class: 'row__note', text: r.name.includes(TERM[r.term]) ? '' : TERM[r.term] || '' }),
+        el('span', { class: 'row__amount tabular-nums', text: `${m0(r.done)} / ${m0(r.planned)}` })
+      ]),
+      r.balance !== null || r.withdrawn > 0.004 ? el('div', { class: 'fact-line tabular-nums' }, [
+        el('span', { text: r.balance !== null ? `ნაშთი სულ ${m0(r.balance)}` : '' }),
+        r.withdrawn > 0.004 ? el('span', { text: `💸 დაიხარჯა ${m0(r.withdrawn)}` }) : null
+      ]) : null,
+      goalBox ? goalBox[1] : null
     ]));
   });
   card.appendChild(list);

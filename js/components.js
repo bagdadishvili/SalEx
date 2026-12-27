@@ -2,7 +2,7 @@
 
 import { el, openModal } from './ui.js';
 import { getSelectedMonth, setSelectedMonth, shiftSelectedMonth, MONTH_NAMES_SHORT } from './monthNav.js';
-import { getState, monthKey, budgetMonthKey, FREE_BUCKET_ID } from './state.js';
+import { budgetMonthKey, FREE_BUCKET_ID } from './state.js';
 import { resolveTopCategory } from './calc.js';
 import { personName, personTag } from './texts.js';
 
@@ -10,9 +10,9 @@ const YEAR_RANGE_BACK = 3;
 const YEAR_RANGE_FWD = 4;
 
 /**
- * Month selector on ONE line (v25): "◀ [month ▾] [year ▾] ▶  🔒 [დღეს]" — calls onChange(newKey)
+ * Month selector on ONE line (v25): "◀ [month ▾] [year ▾] ▶  [დღეს]" — calls onChange(newKey)
  * after updating the shared selection. It stays at the top while the page scrolls. "დღეს" appears
- * only when another month is selected; the lock (its text is the tooltip) only on a closed month.
+ * only when another month is selected. (v26: no lock here — a closed month has its own card.)
  */
 export function renderMonthNav(onChange) {
   const wrap = el('div', { class: 'month-nav' });
@@ -39,7 +39,6 @@ export function renderMonthNav(onChange) {
   });
   monthSelect.value = String(curM);
 
-  const closedBadge = el('span', { class: 'chip chip--closed month-nav__closed', title: '🔒 დახურულია', text: '🔒 დახურულია', hidden: 'true' });
 
   function syncFromSelected() {
     const sel = getSelectedMonth();
@@ -50,7 +49,6 @@ export function renderMonthNav(onChange) {
     yearSelect.value = String(y);
     monthSelect.value = String(m);
     today.hidden = sel === budgetMonthKey();
-    closedBadge.hidden = !(getState()?.months?.[sel]?.closedAt);
   }
   syncFromSelected();
 
@@ -80,7 +78,7 @@ export function renderMonthNav(onChange) {
   yearSelect.addEventListener('change', commitFromSelects);
   monthSelect.addEventListener('change', commitFromSelects);
 
-  wrap.append(prev, monthSelect, yearSelect, next, closedBadge, today);
+  wrap.append(prev, monthSelect, yearSelect, next, today);
   return wrap;
 }
 
@@ -100,8 +98,40 @@ export function renderFab(label, onClick) {
 }
 
 /**
- * Tapping a list row opens its edit form (v25). The row also keeps a real "›" button for the
- * keyboard and screen readers. Taps on the row's own buttons and fields are left alone.
+ * THE list row of the app (v26): expenses, templates, extras and the entries inside dashboard
+ * cards all use it, so every fact always sits in the same place and all rows are equally high:
+ *
+ *   ● name ................................ (left) amount
+ *   date  [who pays]  note / ≈ € ......... [⇄] [button]
+ *
+ * The dot is the category colour. `action` = one element for the right side (payButton, ＋ …).
+ */
+export function listRow({ name, color, colorTitle, amount, amountSub, date, dateTitle, payer, amountBad, note, noteTitle, action, open, cls = '' }) {
+  const row = el('div', { class: `row ${cls}`.trim() });
+  const openBtn = open ? tapToOpen(row, open) : null;
+  row.append(
+    el('div', { class: 'row__line' }, [
+      el('span', { class: 'color-dot', style: `background:${color || 'var(--border-strong)'}`, title: colorTitle || null }),
+      el('div', { class: 'row__name', title: name, text: name }),
+      el('div', { class: 'row__amount tabular-nums' }, [
+        amountSub ? el('span', { class: 'row__amount-sub' + (amountBad ? ' text-danger' : ''), text: amountSub }) : null,
+        el('span', { text: amount })
+      ]),
+      openBtn
+    ]),
+    el('div', { class: 'row__line row__line--sub' }, [
+      el('span', { class: 'row__date tabular-nums', title: dateTitle || null, text: date || '–' }),
+      el('span', { class: 'row__meta' }, [payerChip(payer)]),
+      el('span', { class: 'row__note tabular-nums', title: noteTitle || null, text: note || '' }),
+      el('div', { class: 'row__actions' }, [action || null])
+    ])
+  );
+  return row;
+}
+
+/**
+ * Tapping a list row opens its edit form (v25). The row also keeps a real button (visible only to
+ * the keyboard and screen readers). Taps on the row's own buttons and fields are left alone.
  */
 export function tapToOpen(row, open) {
   row.classList.add('row--tap');
@@ -118,26 +148,6 @@ export function tapToOpen(row, open) {
 function hexToRgb(hex) {
   const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '#94a3b8');
   return m ? { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) } : { r: 148, g: 163, b: 184 };
-}
-
-/** Colored chip for a bucket (or the special free-spending pseudo-bucket). */
-export function bucketChip(bucket) {
-  if (!bucket) return el('span', { class: 'chip', text: '—' });
-  const { r, g, b } = hexToRgb(bucket.color);
-  return el('span', {
-    class: 'chip',
-    style: `background: rgba(${r},${g},${b},0.15); color: ${bucket.color}; border-color: transparent;`,
-    text: bucket.name
-  });
-}
-
-export function ownerChip(owner) {
-  const labels = { giorgi: 'გიორგი', nino: 'ნინო', shared: 'საერთო' };
-  return el('span', { class: 'chip', text: labels[owner] || owner });
-}
-
-export function georgiaBadge() {
-  return el('span', { class: 'chip chip--georgia-flag', text: '📤 საქართველო' });
 }
 
 export const COLOR_PRESETS = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed', '#db2777', '#0891b2', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#be123c'];
@@ -177,24 +187,6 @@ export const PAYER_LABELS = {
 export function payerChip(account) {
   const who = ['giorgi', 'nino'].includes(account) ? account : 'shared';
   return el('span', { class: `chip chip--account chip--p-${who}`, title: 'ვინ იხდის (ვისი ანგარიშიდან)', text: personTag(account) });
-}
-
-export function georgiaChip() {
-  return el('span', { class: 'chip chip--georgia-flag', title: 'საქართველოში გადასარიცხი', text: '📤 საქართველო' });
-}
-
-/**
- * Category chips without repetition: the main block (e.g. "აუცილებელი") and — only if the
- * item sits in a sub-category with a different name — that sub-category too.
- */
-export function categoryChips(categories, categoryId) {
-  const cat = categories.find(c => c.id === categoryId);
-  if (!cat) return [el('span', { class: 'chip', text: '—' })];
-  const top = resolveTopCategory(categories, cat.id);
-  const block = top && top.parentId === FREE_BUCKET_ID ? freePseudoCategory() : top;
-  const chips = [bucketChip(block)];
-  if (block && cat.id !== block.id && cat.name !== block.name) chips.push(el('span', { class: 'chip', text: cat.name }));
-  return chips;
 }
 
 /** Groups used by the templates list and the month preparation screen. */

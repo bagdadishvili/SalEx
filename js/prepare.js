@@ -9,8 +9,7 @@ import { computeSalarySplit, txnPlannedEur, formatMoney, parseAmountInput, ACCOU
 import { el, openModal, toast } from './ui.js';
 import { monthLabelFull, monthLabel, shiftMonthKey, setSelectedMonth } from './monthNav.js';
 import { fetchEurGelRate } from './rates.js';
-import { personTag } from './texts.js';
-import { TEMPLATE_GROUPS, PAYER_LABELS, groupOfTemplate } from './components.js';
+import { TEMPLATE_GROUPS, PAYER_LABELS, groupOfTemplate, payerChip } from './components.js';
 import { isOn } from './features.js';
 import { forecastTemplate } from './insights.js';
 
@@ -141,18 +140,19 @@ export function openPrepareWizard(initialKey, onDone = () => {}) {
         const eurEl = el('span', { class: 'prep__eur tabular-nums' });
         r.eurEl = eurEl;
         const meta = [
-          el('span', { class: 'chip chip--account', text: personTag(r.tpl.account || 'shared') }),
-          r.tpl.toGeorgia ? el('span', { class: 'chip chip--georgia-flag', text: '📤' }) : null,
-          r.tpl.cycleMonths > 1 && !r.tpl.oneTime ? el('span', { class: 'chip', text: `🔁 ${CYCLE_TXT[r.tpl.cycleMonths] || r.tpl.cycleMonths + ' თვეში ერთხელ'}` }) : null,
-          r.tpl.oneTime ? el('span', { class: 'chip', text: 'ერთჯერადი' }) : null,
-          r.tpl.type === 'variable' ? el('span', { class: 'chip', text: 'ცვლადი' }) : null,
-          r.forecast ? el('span', { class: 'chip chip--forecast', title: `შაბლონში: ${formatMoney(r.tpl.amount, r.tpl.currency)}`, text: `📈 ${r.forecast.n} თვის საშუალო` }) : null,
-          r.existing ? el('span', { class: 'chip chip--ok', text: r.existing.paid ? '✓ გადახდილია' : '✓ უკვე თვეშია' }) : null
+          payerChip(r.tpl.account),
+          r.tpl.toGeorgia && r.tpl.currency !== 'GEL' ? el('span', { text: '📤' }) : null, eurEl,
+          r.tpl.cycleMonths > 1 && !r.tpl.oneTime ? el('span', { title: CYCLE_TXT[r.tpl.cycleMonths] || r.tpl.cycleMonths + ' თვეში ერთხელ', text: `🔁 ${r.tpl.cycleMonths} თვეში` }) : null,
+          r.tpl.oneTime ? el('span', { text: 'ერთჯერადი' }) : null,
+          r.tpl.type === 'variable' && !r.forecast ? el('span', { text: 'ცვლადი' }) : null,
+          r.forecast ? el('span', { title: `${r.forecast.n} თვის საშუალო · შაბლონში: ${formatMoney(r.tpl.amount, r.tpl.currency)}`, text: '📈 საშ.' }) : null,
+          r.existing ? el('span', { class: 'text-success', text: r.existing.paid ? '✓ გადახდილია' : '✓ უკვე თვეშია' }) : null
         ];
         const row = el('label', { class: 'prep__row' + (r.include ? '' : ' prep__row--off') }, [
           cb,
-          el('span', { class: 'prep__name' }, [el('span', { text: r.tpl.name }), el('span', { class: 'prep__meta' }, meta)]),
-          el('span', { class: 'prep__money' }, [amountIn, el('span', { class: 'prep__cur', text: r.tpl.currency === 'GEL' ? '₾' : '€' }), eurEl])
+          el('span', { class: 'prep__name', title: r.tpl.name, text: r.tpl.name }),
+          el('span', { class: 'prep__meta' }, meta),
+          el('span', { class: 'prep__money' }, [amountIn, el('span', { class: 'prep__cur', text: r.tpl.currency === 'GEL' ? '₾' : '€' })])
         ]);
         cb.addEventListener('change', () => { r.include = cb.checked; row.classList.toggle('prep__row--off', !cb.checked); update(); });
         amountIn.addEventListener('input', () => { r.amount = parseAmountInput(amountIn.value); update(); });

@@ -34,7 +34,7 @@ export function yearCard({ state, key, goToMonth, rerender }) {
   toIn.addEventListener('change', () => apply(fromIn.value, toIn.value));
 
   const thisYear = !lastN && from === `${cur.slice(0, 4)}-01` && to === `${cur.slice(0, 4)}-12`;
-  const yearBtn = el('button', { type: 'button', class: 'filter-btn', 'aria-pressed': String(thisYear), text: 'ეს წელი' });
+  const yearBtn = el('button', { type: 'button', class: 'filter-btn filter-btn--alone', 'aria-pressed': String(thisYear), text: 'ეს წელი' });
   yearBtn.addEventListener('click', () => apply(`${cur.slice(0, 4)}-01`, `${cur.slice(0, 4)}-12`));
   // "ბოლო [N] თვე": pick from the list, or "სხვა…" and type any number.
   const PRESETS = [2, 3, 4, 6, 9, 12, 18, 24, 36];
@@ -55,7 +55,7 @@ export function yearCard({ state, key, goToMonth, rerender }) {
   lastIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') setLast(Number(lastIn.value)); });
   card.appendChild(el('div', { class: 'period' }, [
     el('div', { class: 'period__inputs' }, [fromIn, el('span', { class: 'period__dash', text: '—' }), toIn]),
-    el('div', { class: 'filter-row period__quick' }, [yearBtn, lastSel, lastIn])
+    el('div', { class: 'period__quick' }, [yearBtn, lastSel, lastIn])
   ]));
 
   if (!yo.rows.length) {

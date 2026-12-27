@@ -4,14 +4,14 @@ import { getState, updateState, ensureMonth, todayISO, FREE_BUCKET_ID } from '..
 import { generateMonthTransactions, monthNeedsGeneration, monthIsPrepared, initMonth, addTemplateToMonth } from '../monthEngine.js';
 import { openPrepareWizard, preparationPreview } from '../prepare.js';
 import { monthLabelFull } from '../monthNav.js';
-import { txnAmountEur, txnPlannedEur, txnPaidEur, formatMoney, parseAmountInput, isEnvelope, isExtra, envelopeSpent, envelopeUsed, isTwoStep, isTransferred } from '../calc.js';
+import { txnAmountEur, txnPlannedEur, txnPaidEur, formatMoney, parseAmountInput, isEnvelope, envelopeSpent, envelopeUsed, isTwoStep, isTransferred } from '../calc.js';
 import { openEnvelopeDialog } from '../envelope.js';
 import { t, tx, personName, genitive } from '../texts.js';
 import { fetchEurGelRate } from '../rates.js';
 import { el, openModal, confirmDialog, toast, undoToast, formatDate, whenHistorySettled } from '../ui.js';
 import { getSelectedMonth, onMonthChange } from '../monthNav.js';
 import { isOn } from '../features.js';
-import { renderMonthNav, renderFab, tapToOpen, payerChip, georgiaChip, categoryChips, categoryOptions, PAYER_LABELS } from '../components.js';
+import { renderMonthNav, renderFab, listRow, categoryOptions, PAYER_LABELS } from '../components.js';
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -38,7 +38,6 @@ export function renderTransactions(root) {
   const monthNav = renderMonthNav(() => draw());
   container.appendChild(monthNav);
 
-  const regenBtn = el('button', { type: 'button', class: 'btn btn--secondary', ...tx('btn.prepare') });
   const prepBanner = el('div', {});
   container.appendChild(prepBanner);
 
@@ -47,11 +46,12 @@ export function renderTransactions(root) {
   const clearSearchBtn = el('button', { type: 'button', class: 'icon-btn icon-btn--sm txn-search__clear', 'aria-label': 'ძებნის გასუფთავება', text: '✕', hidden: searchQuery ? null : 'true' });
   searchIn.addEventListener('input', () => { searchQuery = searchIn.value; clearSearchBtn.hidden = !searchQuery; draw(); });
   clearSearchBtn.addEventListener('click', () => { searchQuery = ''; searchIn.value = ''; clearSearchBtn.hidden = true; draw(); searchIn.focus(); });
-  // v25: search and "prepare the month" share one line; "new expense" is the floating "+"
-  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn]), regenBtn]));
+  // v26: "prepare the month" lives on the templates page (an unprepared month shows its banner here)
+  const groupToggle = el('button', { type: 'button', class: 'filter-btn filter-btn--alone', ...tx('btn.groupByCategory') });
+  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn]), groupToggle]));
 
-  // v20: all filters in ONE row that scrolls sideways — three rows took half a phone screen
-  const statusRow = el('div', { class: 'filter-row filter-row--scroll' });
+  // v26: two full-width switches — status, then who pays. Nothing scrolls sideways.
+  const statusRow = el('div', { class: 'filter-bar' });
   const statusBtns = {
     all: filterBtn(t('filter.all'), () => setStatusFilter('all'), 'filter.all'),
     unpaid: filterBtn(t('filter.unpaid'), () => setStatusFilter('unpaid'), 'filter.unpaid'),
@@ -60,9 +60,7 @@ export function renderTransactions(root) {
   };
   statusRow.append(statusBtns.all, statusBtns.unpaid, statusBtns.moved, statusBtns.paid);
   container.appendChild(statusRow);
-  const ownerRow = statusRow;
-
-  ownerRow.appendChild(el('span', { class: 'filter-sep', 'aria-hidden': 'true' }));
+  const ownerRow = el('div', { class: 'filter-bar' });
   const ownerBtns = {
     all: filterBtn(`👤 ${t('filter.all')}`, () => setOwnerFilter('all')),
     giorgi: filterBtn(personName('giorgi'), () => setOwnerFilter('giorgi'), 'person.giorgi'),
@@ -70,9 +68,7 @@ export function renderTransactions(root) {
     shared: filterBtn(personName('shared'), () => setOwnerFilter('shared'), 'person.shared')
   };
   ownerRow.append(ownerBtns.all, ownerBtns.giorgi, ownerBtns.nino, ownerBtns.shared);
-  ownerRow.appendChild(el('span', { class: 'filter-sep', 'aria-hidden': 'true' }));
-  const groupToggle = el('button', { class: 'filter-btn', ...tx('btn.groupByCategory') });
-  ownerRow.appendChild(groupToggle);
+  container.appendChild(ownerRow);
 
   const totalsBar = el('div', { class: 'totals-bar tabular-nums' });
   container.appendChild(totalsBar);
@@ -91,9 +87,6 @@ export function renderTransactions(root) {
   groupToggle.addEventListener('click', () => { groupByBucket = !groupByBucket; drawFilterState(); draw(); });
 
   container.appendChild(renderFab(tx('btn.newExpense'), () => openTransactionForm(null, getSelectedMonth(), draw)));
-
-  // Opens the visual preparation screen: shows what comes from templates, lets you add back skipped ones.
-  regenBtn.addEventListener('click', () => openPrepareWizard(getSelectedMonth(), () => draw()));
 
   unsubscribe = onMonthChange(() => {
     if (!container.isConnected) {
@@ -144,9 +137,9 @@ export function renderTransactions(root) {
     // Totals for the currently visible (filtered) set.
     const planned = txns.reduce((s, t) => s + txnPlannedEur(t, month.exchangeRate), 0);
     const paid = txns.reduce((s, t) => s + txnPaidEur(t, month.exchangeRate), 0);
-    totalsBar.textContent = txns.length
-      ? `${txns.length} ჩანაწერი · გეგმა: ${formatMoney(planned, 'EUR')} · გადახდილია: ${formatMoney(paid, 'EUR')}`
-      : '';
+    totalsBar.replaceChildren(...(txns.length
+      ? [`${txns.length} ჩანაწერი`, `გეგმა: ${formatMoney(planned, 'EUR', 0)}`, `გადახდილია: ${formatMoney(paid, 'EUR', 0)}`]
+      : []).map(text => el('span', { text })));
 
     list.innerHTML = '';
     if (txns.length === 0) {
@@ -167,7 +160,7 @@ export function renderTransactions(root) {
     }
 
     if (!groupByBucket) {
-      txns.forEach(tr => list.appendChild(txnRow(tr, month, key, categories, draw)));
+      txns.forEach(tr => list.appendChild(entryRow(tr, month, key, categories, draw)));
     } else {
       // One group per category (as in the "კატეგორიები" page), with count and sum.
       const order = [];
@@ -186,7 +179,7 @@ export function renderTransactions(root) {
           el('span', {}, [cat.color ? el('span', { class: 'color-dot', style: `background:${cat.color}` }) : null, ` ${cat.name}`]),
           el('span', { class: 'tabular-nums', text: `${group.length} · ${formatMoney(sum, 'EUR', 0)}` })
         ]));
-        group.forEach(tr => list.appendChild(txnRow(tr, month, key, categories, draw)));
+        group.forEach(tr => list.appendChild(entryRow(tr, month, key, categories, draw)));
       });
     }
   }
@@ -200,53 +193,41 @@ function filterBtn(label, onClick, tkey) {
   return btn;
 }
 
+/** "26.11" — the year is added only in the tooltip. */
+const dayMonth = (iso) => (iso ? formatDate(iso).slice(0, 5) : '');
+
 /**
- * One entry (v25, compact): name + amount on the first line, details + pay button on the second.
- * A tap opens the edit form — "delete" is there too.
+ * One entry as the shared list row (v26) — on this page and inside the dashboard cards.
+ * A tap opens the edit form — "delete" is there too. `extra` overrides parts of the row.
  */
-function txnRow(txn, month, key, categories, refresh) {
+export function entryRow(txn, month, key, categories, refresh, extra = {}) {
   const category = categories.find(c => c.id === txn.categoryId);
   const envelope = isEnvelope(txn);
   const overdue = !envelope && !txn.paid && txn.dueDate && txn.dueDate < todayISO();
-
-  const row = el('div', { class: 'row' + (txn.paid ? ' row--paid' : '') + (overdue ? ' row--overdue' : '') + (!txn.paid && txn.transferredAt ? ' row--moved' : '') });
-
-  // the category is not repeated when the entry itself has that name (savings)
-  const catChips = category && category.name === txn.name ? [] : categoryChips(categories, txn.categoryId);
-  const sameYear = (txn.dueDate || '').slice(0, 4) === key.slice(0, 4);
-  const meta = el('div', { class: 'row__meta' }, [
-    payerChip(txn.account),
-    // food/fuel and the extras bought with that money are "expenses", not bills of their category
-    ...(envelope ? [el('span', { class: 'chip', text: '🛒 ხარჯი' })]
-      : isExtra(txn) ? [el('span', { class: 'chip', text: '🧺 დამატებითი ხარჯი' })]
-      : txn.kind === 'fromSavings' ? [...catChips, el('span', { class: 'chip', text: `💸 ${categories.find(c => c.id === txn.fromSavings)?.name || 'დანაზოგი'}-დან` })]
-      : catChips),
-    txn.toGeorgia || category?.georgiaTransfer ? georgiaChip() : null,
-    envelope ? null : el('span', { class: 'tabular-nums', text: sameYear ? formatDate(txn.dueDate).slice(0, 5) : formatDate(txn.dueDate) })
-  ]);
-
-  const amountEur = txnAmountEur(txn, month.exchangeRate);
-  let amount;
+  const georgia = !!(txn.toGeorgia || category?.georgiaTransfer);
+  const facts = {};
   if (envelope) {
     const spent = envelopeUsed(txn, month.transactions, month.exchangeRate); // incl. extras bought with it
     const left = (txn.amountPlanned || 0) - spent;
-    amount = el('div', { class: 'row__amount tabular-nums' }, [
-      el('div', { text: `${formatMoney(spent, txn.currency, 0)} / ${formatMoney(txn.amountPlanned, txn.currency, 0)}` }),
-      el('div', { class: 'row__amount-sub' + (left < -0.004 ? ' text-danger' : ''), text: txn.paid ? 'დახურულია' : `დარჩა ${formatMoney(left, txn.currency)}` })
-    ]);
+    facts.amount = `${formatMoney(spent, txn.currency, 0)} / ${formatMoney(txn.amountPlanned, txn.currency, 0)}`;
+    facts.date = '🛒';
+    facts.amountSub = txn.paid ? 'დახურულია' : `დარჩა ${formatMoney(left, txn.currency, 0)}`;
+    facts.amountBad = left < -0.004;
   } else {
-    amount = el('div', { class: 'row__amount tabular-nums' }, [
-      el('div', { text: formatMoney(txn.paid ? (txn.amountActual ?? txn.amountPlanned) : txn.amountPlanned, txn.currency) }),
-      txn.currency === 'GEL' ? el('div', { class: 'row__amount-sub', text: `≈ ${formatMoney(amountEur, 'EUR')}${txn.paid && txn.rateAtPayment ? ` (კურსი ${String(txn.rateAtPayment).replace('.', ',')})` : ''}` }) : null
-    ]);
+    facts.amount = formatMoney(txn.paid ? (txn.amountActual ?? txn.amountPlanned) : txn.amountPlanned, txn.currency);
+    facts.date = dayMonth(txn.dueDate);
+    facts.dateTitle = formatDate(txn.dueDate);
+    if (georgia) { facts.note = '📤'; facts.noteTitle = 'საქართველოში გადასარიცხი'; }
+    if (txn.currency === 'GEL') facts.note = `≈ ${formatMoney(txnAmountEur(txn, month.exchangeRate), 'EUR', 0)}`;
   }
-
-  const openBtn = tapToOpen(row, () => openTransactionForm(txn, key, refresh));
-  row.append(
-    el('div', { class: 'row__line' }, [el('div', { class: 'row__name', text: txn.name }), amount, openBtn]),
-    el('div', { class: 'row__line row__line--sub' }, [meta, el('div', { class: 'row__actions' }, [payButton(txn, month, refresh)])])
-  );
-  return row;
+  const { cls = '', ...over } = extra;
+  return listRow({
+    name: txn.name, color: category?.color, colorTitle: category?.name, payer: txn.account, ...facts,
+    action: payButton(txn, month, refresh),
+    open: () => openTransactionForm(txn, key, refresh),
+    cls: [txn.paid ? 'row--paid' : '', overdue ? 'row--overdue' : '', !txn.paid && txn.transferredAt ? 'row--moved' : '', cls].filter(Boolean).join(' '),
+    ...over
+  });
 }
 
 /** Deletes one entry after a question, with "↩ undo". Resolves true if it was deleted. */
@@ -288,14 +269,15 @@ async function deleteTransaction(txn, refresh) {
 /**
  * Pay controls of one entry (always ONE element, so rows lay out the same everywhere):
  *  - one step (shared account): "○ გადახდა" → "✓ გადახდილია" (tap again = unpaid, with undo);
- *  - two steps (v19, a bill debited from a personal account): "⇄ გადატანა" = the money is moved
- *    to that account, and "○ ჩამოჭრა" = the bank took it. Debited implies transferred;
+ *  - two steps (v19, a bill debited from a personal account): "⇄" (v26: a small icon button left of
+ *    the main one, its words are for screen readers) = the money is moved to that account, and
+ *    "○ ჩამოჭრა" = the bank took it. Debited implies transferred;
  *  - food/fuel budget: "＋ ხარჯი"; extras and spent-from-savings: a chip (already paid).
  * Used here and in the dashboard cards.
  */
 export function payButton(txn, month, refresh) {
-  if (txn.kind === 'extra') return el('span', { class: 'chip', title: 'დამატებითი ხარჯი (უკვე გადახდილი)', text: '🧺 დამატებითი' });
-  if (txn.kind === 'fromSavings') return el('span', { class: 'chip', title: 'დანაზოგიდან გადახდილი ხარჯი', text: '💸 დანაზოგიდან' });
+  if (txn.kind === 'extra') return el('span', { class: 'chip pay-tag', title: 'დამატებითი ხარჯი (უკვე გადახდილი)', text: '🧺 დამატებითი' });
+  if (txn.kind === 'fromSavings') return el('span', { class: 'chip pay-tag', title: 'დანაზოგიდან გადახდილი ხარჯი', text: '💸 დანაზოგიდან' });
   if (isEnvelope(txn)) {
     const b = el('button', { type: 'button', class: 'pay-btn pay-btn--envelope', 'aria-label': 'ხარჯის ან ნაშთის ჩაწერა', text: '＋ ხარჯი' });
     b.addEventListener('click', (e) => { e.stopPropagation(); openEnvelopeDialog(txn.id, refresh); });
@@ -316,8 +298,11 @@ export function payButton(txn, month, refresh) {
     type: 'button',
     class: 'pay-btn pay-btn--move' + (moved ? ' pay-btn--done' : ''),
     'aria-label': txn.paid ? 'ჩამოჭრილია — ესე იგი გადატანილიცაა' : moved ? 'გადატანილია — დააჭირე გასაუქმებლად' : `${genitive(personName(txn.account))} ანგარიშზე გადატანილად მონიშვნა`,
-    text: moved ? t('btn.transferred') : `⇄ ${t('btn.transfer')}`
-  });
+    title: moved ? `${t('btn.transferred')} ${dayMonth(txn.transferredAt)}`.trim() : t('btn.transfer')
+  }, [
+    el('span', { 'aria-hidden': 'true', 'data-noedit': '', text: '⇄' }),
+    el('span', { class: 'sr-only', text: moved ? t('btn.transferred') : `⇄ ${t('btn.transfer')}` })
+  ]);
   if (txn.paid) moveBtn.disabled = true;
   moveBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -614,6 +599,7 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
       el('div', { class: 'field' }, [el('label', { text: 'ვალუტა' }), currencySelect])
     ]),
     showPaid && !fromSav ? el('p', { class: 'card__sub', text: 'გადახდილ ჩანაწერს ორი თანხა აქვს: გეგმა და რეალურად გადახდილი. სიაში და ჯამებში ჩანს გადახდილი.' }) : null,
+    showPaid && existing.currency === 'GEL' && existing.rateAtPayment ? el('p', { class: 'card__sub tabular-nums', text: `≈ ${formatMoney(txnAmountEur(existing, existing.rateAtPayment), 'EUR')} (კურსი ${String(existing.rateAtPayment).replace('.', ',')})` }) : null,
     fromSav ? el('p', { class: 'card__sub', text: '💸 ეს ხარჯი დანაზოგიდან გადაიხადეთ — თანხა აკლდება დანაზოგის ნაშთს.' }) : null,
     el('div', { class: 'field' }, [el('label', { text: 'კატეგორია' }), categorySelect]),
     el('div', { class: 'field' }, [el('label', { text: 'ვინ იხდის (ვისი ანგარიშიდან)' }), accountSelect]),

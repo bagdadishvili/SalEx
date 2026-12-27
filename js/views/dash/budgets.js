@@ -9,7 +9,7 @@ import { envelopeMarkSpent, moveEnvelopeBudget } from '../../actions.js';
 import { el, openModal, toast, undoToast, formatDate } from '../../ui.js';
 import { tx, genitive, dative, personTag } from '../../texts.js';
 import { openEnvelopeDialog } from '../../envelope.js';
-import { openTransactionForm } from '../transactions.js';
+import { entryRow } from '../transactions.js';
 import { expanded, progressBar, cardHead } from './shared.js';
 
 export function envelopesCard({ month, key, rerender }) {
@@ -147,10 +147,10 @@ export function extrasCard(ctx) {
   const total = envTotal + savTotal;
   card.appendChild(el('div', { class: 'stat-card__value tabular-nums', text: formatMoney(total, 'EUR') }));
   if (savTotal > 0) {
-    const splitParts = [];
-    if (envTotal > 0) splitParts.push(`🛒 ბიუჯეტიდან: ${formatMoney(envTotal, 'EUR', 0)}`);
-    splitParts.push(`💰 დანაზოგიდან: ${formatMoney(savTotal, 'EUR', 0)}`);
-    card.appendChild(el('div', { class: 'stat-card__sub tabular-nums extras__split', text: splitParts.join(' · ') }));
+    card.appendChild(el('div', { class: 'fact-line tabular-nums' }, [
+      envTotal > 0 ? el('span', { text: `🛒 ბიუჯეტიდან: ${formatMoney(envTotal, 'EUR', 0)}` }) : null,
+      el('span', { text: `💰 დანაზოგიდან: ${formatMoney(savTotal, 'EUR', 0)}` })
+    ]));
   }
   if (box) card.appendChild(box);
 
@@ -206,34 +206,17 @@ export function extrasCard(ctx) {
   toggle.addEventListener('click', (e) => { e.stopPropagation(); if (open) expanded.delete('extras'); else expanded.add('extras'); rerender(); });
   card.appendChild(toggle);
   if (!open) return card;
-  const list = el('div', { class: 'extras__list' });
+  const list = el('div', { class: 'card-list' });
   extras.forEach(x => {
     const fromSav = isFromSavings(x);
     const env = !fromSav ? envs.find(e => e.id === x.fromEnvelope) : null;
     const savCat = fromSav ? categories.find(c => c.id === x.fromSavings) : null;
-    const edit = el('button', { type: 'button', class: 'icon-btn icon-btn--sm', 'aria-label': `${x.name} — რედაქტირება`, text: '✎' });
-    edit.addEventListener('click', (e) => { e.stopPropagation(); openTransactionForm(x, key, rerender); });
-    const del = el('button', { type: 'button', class: 'icon-btn icon-btn--sm', 'aria-label': `${x.name} — წაშლა`, text: '✕' });
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const copy = JSON.parse(JSON.stringify(x));
-      updateState(d => { d.months[key].transactions = d.months[key].transactions.filter(t => t.id !== x.id); return d; });
-      undoToast('წაიშალა', () => { updateState(d => { delete copy._u; d.months[key].transactions.push(copy); return d; }); rerender(); });
-      rerender();
-    });
-    const dateStr = formatDate(x.paidAt || x.dueDate).slice(0, 5);
-    const metaNode = fromSav
-      ? el('div', { class: 'detail-row__meta extras__meta' }, [
-          el('span', { text: `${dateStr} · ` }),
-          el('span', { class: 'chip chip--savings-src', text: `💰 დანაზოგიდან${savCat ? ` · ${savCat.name} (${personTag(savCat.owner || x.account || 'shared')})` : ''}` })
-        ])
-      : el('div', { class: 'detail-row__meta', text: `${dateStr}${env ? ` · 🛒 ${genitive(env.name)} ფულიდან` : ' · ცალკე'}` });
-    list.appendChild(el('div', { class: `detail-row${fromSav ? ' detail-row--from-savings' : ''}` }, [
-      el('div', { class: 'detail-row__name', text: x.name }),
-      el('div', { class: 'detail-row__amount tabular-nums', text: formatMoney(x.amountActual ?? x.amountPlanned, 'EUR') }),
-      metaNode,
-      el('div', { class: 'detail-row__acts' }, [edit, del])
-    ]));
+    const source = fromSav
+      ? el('span', { class: 'chip pay-tag chip--savings-src', title: savCat ? `${savCat.name} (${personTag(savCat.owner || x.account || 'shared')})` : null, text: '💰 დანაზოგიდან' })
+      : el('span', { class: 'chip pay-tag', text: env ? `🛒 ${genitive(env.name)} ფულიდან` : 'ცალკე' });
+    // a tap opens the form ("delete" with undo is there); the date = the day it was bought
+    const when = formatDate(x.paidAt || x.dueDate);
+    list.appendChild(entryRow(x, month, key, categories, rerender, { action: source, date: when.slice(0, 5), dateTitle: when, cls: 'row--bought' }));
   });
   card.appendChild(list);
   return card;

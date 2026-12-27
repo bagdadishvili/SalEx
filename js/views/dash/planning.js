@@ -21,15 +21,18 @@ export function reserveCard(ctx) {
   card.appendChild(el('div', { class: 'stat-card__value tabular-nums', text: `${formatMoney(r.monthly, 'EUR', 0)}/თვე` }));
   card.appendChild(el('div', { class: 'stat-card__sub', text: `იშვიათი გადასახადებისთვის თვეში ამდენი გადადე. ახლა გადადებული უნდა იყოს ≈ ${formatMoney(r.needNow, 'EUR', 0)}.` }));
   const open = expanded.has('reserve');
-  const list = el('div', { class: 'cal-list' });
+  const list = el('div', { class: 'card-list' });
   (open ? r.items : r.items.slice(0, 3)).forEach(x => {
-    list.appendChild(el('div', { class: 'cal-row' }, [
-      el('div', { class: 'cal-row__date tabular-nums' }, [el('strong', { text: shortMonth(x.next) }), el('span', { text: x.until === 0 ? 'ამ თვეში' : `${x.until} თვეში` })]),
-      el('div', { class: 'cal-row__main' }, [
-        el('div', { class: 'cal-row__name', text: x.tpl.name }),
-        el('div', { class: 'detail-row__meta', text: `${formatMoney(x.amountEur, 'EUR', 0)} · ყოველ ${x.cycle} თვეში · გადადებული ≈ ${formatMoney(x.saved, 'EUR', 0)}` })
+    list.appendChild(el('div', { class: 'row' }, [
+      el('div', { class: 'row__line' }, [
+        el('div', { class: 'row__name', title: x.tpl.name, text: x.tpl.name }),
+        el('div', { class: 'row__amount tabular-nums', text: `${formatMoney(x.share, 'EUR', 0)}/თვე` })
       ]),
-      el('div', { class: 'cal-row__amount tabular-nums', text: `${formatMoney(x.share, 'EUR', 0)}/თვე` })
+      el('div', { class: 'fact-line tabular-nums' }, [
+        el('span', { text: `${shortMonth(x.next)} · ${x.until === 0 ? 'ამ თვეში' : `${x.until} თვეში`}` }),
+        el('span', { text: `${formatMoney(x.amountEur, 'EUR', 0)} · ყოველ ${x.cycle} თვეში` })
+      ]),
+      el('div', { class: 'fact-line tabular-nums' }, [el('span', { text: `გადადებული ≈ ${formatMoney(x.saved, 'EUR', 0)}` })])
     ]));
   });
   card.appendChild(list);
@@ -52,7 +55,7 @@ export function closeCard(ctx) {
     const reopen = el('button', { type: 'button', class: 'btn btn--ghost btn--sm close-card__reopen', text: '↺ ხელახლა გახსნა' });
     reopen.addEventListener('click', () => { updateState(d => { delete d.months[key].closedAt; return d; }); rerender(); });
     return el('div', { class: 'card stat-card stat-card--wide close-card close-card--done' }, [
-      el('div', { class: 'stat-card__label', text: `🔒 თვე დახურულია (${month.closedAt.slice(8, 10)}.${month.closedAt.slice(5, 7)})` }), reopen
+      el('div', { class: 'stat-card__label', title: `${month.closedAt.slice(8, 10)}.${month.closedAt.slice(5, 7)}`, text: '🔒 თვე დახურულია' }), reopen
     ]);
   }
   const due = key < cur || (key === cur && daysLeftInBudget() <= 5);
