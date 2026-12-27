@@ -13,6 +13,8 @@ import { tx, personTag } from '../texts.js';
 import { getUiPref, setUiPref } from '../monthNav.js';
 import { isOn } from '../features.js';
 import { forecastTemplate } from '../insights.js';
+import { reorderWithin } from '../order.js';
+import { makeSortable } from '../sortable.js';
 import { renderFab, listRow, TEMPLATE_GROUPS, groupOfTemplate, categoryOptions, PAYER_LABELS } from '../components.js';
 
 const TYPE_LABELS = { fixed: 'ფიქსირებული', variable: 'ცვლადი', envelope: '🛒 ყოველდღიური ბიუჯეტი' };
@@ -106,11 +108,18 @@ export function renderTemplates(root) {
 
   const list = el('div', { class: 'list' });
   container.appendChild(list);
+  const dragHint = el('div', { class: 'drag-hint', text: '↕ დასალაგებლად დააჭირე ხანგრძლივად და გადაათრიე' });
+  container.appendChild(dragHint);
+  makeSortable(list, (scope, sids) => {
+    updateState(d => { d.settings.templateOrder = reorderWithin(d.templates.map(t => t.id), sids); return d; });
+    draw();
+  });
   container.appendChild(el('div', { class: 'btn-row tpl-footer' }, [fileBtn, fileInput]));
 
   function draw() {
     const state = getState();
     list.innerHTML = '';
+    dragHint.hidden = f.sort !== 'group' || state.templates.length < 2;
     if (state.templates.length === 0) {
       list.appendChild(el('div', { class: 'empty-state' }, [
         el('div', { class: 'empty-state__icon', text: '🧾' }),
@@ -206,7 +215,8 @@ export function renderTemplates(root) {
         amount: formatMoney(tpl.amount, tpl.currency),
         date, dateTitle: nextMonth ? `შემდეგი: ${monthLabel(nextMonth)}` : null,
         payer: tpl.account, note, noteTitle: forecast ? forecast.title : null,
-        action: addMonthBtn, open: () => openTemplateForm(tpl, draw), cls: tpl.active ? '' : 'row--off'
+        action: addMonthBtn, open: () => openTemplateForm(tpl, draw), cls: tpl.active ? '' : 'row--off',
+        sort: groupKey ? { id: tpl.id, scope: `tpl:${groupKey}` } : null
       }));
     }
   }

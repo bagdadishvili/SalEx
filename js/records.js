@@ -6,6 +6,8 @@
 // `state.deleted[id] = time`. Merging two states keeps, per record, the newest version;
 // a record disappears only if it was deleted AFTER its last change.
 
+import { applyListOrder } from './order.js';
+
 export const EPOCH = '1970-01-01T00:00:00.000Z';
 const TOMBSTONE_TTL_DAYS = 400;
 
@@ -41,7 +43,7 @@ function stampHead(pm, m, now) {
 }
 
 /** Settings as flat fields; each text is its own field (`texts.<key>`). */
-function settingsFields(s) {
+export function settingsFields(s) {
   const out = {};
   Object.keys(s || {}).forEach(k => {
     if (k === '_u' || k === '_uf') return;
@@ -256,7 +258,8 @@ function dedupeGenerated(txns) {
 /**
  * Record-level merge of two full states. Pure: returns a new object.
  * List order follows `a` (then records only in `b`) — sync passes the CLOUD copy as `a`,
- * so the cloud order is the single source of order and devices never ping-pong.
+ * so the cloud order is the single source of order and devices never ping-pong. The family's
+ * own order (v27, order.js) is applied on top, the same way on every device.
  */
 export function mergeStates(a, b) {
   const A = JSON.parse(JSON.stringify(a));
@@ -282,7 +285,7 @@ export function mergeStates(a, b) {
   });
 
   const newerState = (A.updatedAt || EPOCH) >= (B.updatedAt || EPOCH) ? A : B;
-  return {
+  return applyListOrder({
     ...newerState,
     version: Math.max(A.version || 0, B.version || 0),
     updatedAt: (A.updatedAt || EPOCH) >= (B.updatedAt || EPOCH) ? A.updatedAt : B.updatedAt,
@@ -291,7 +294,7 @@ export function mergeStates(a, b) {
     templates: mergeList(A.templates, B.templates, deleted),
     months,
     deleted
-  };
+  });
 }
 
 /** Stable JSON (sorted object keys) for "are these equal?" checks. */

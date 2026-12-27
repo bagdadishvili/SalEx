@@ -359,6 +359,7 @@ export function savingsTerm(c) {
 /**
  * The 💰 savings card (v17): every savings (sub)category with its plan for the month and what
  * is already transferred, plus totals for short-term, long-term and all savings.
+ * A saving planned with 0 stays in the list (v27); only a heading with sub-savings is left out.
  */
 export function computeSavingsOverview(month, categories, allMonths = null, monthKeyStr = null) {
   ({ categories } = planFor(month, categories, null));
@@ -371,7 +372,7 @@ export function computeSavingsOverview(month, categories, allMonths = null, mont
     const done = txns.reduce((s, t) => s + txnPaidEur(t, rate), 0);
     const withdrawn = month.transactions.filter(t => isFromSavings(t) && t.fromSavings === c.id).reduce((s, t) => s + txnPaidEur(t, rate), 0);
     return { id: c.id, name: c.name, owner: c.owner || 'shared', term: savingsTerm(c), planned, done, withdrawn, open: Math.max(0, planned - done), balance: balances ? balances[c.id] || 0 : null };
-  }).filter(r => r.planned > 0.004 || r.done > 0.004 || r.withdrawn > 0.004);
+  }).filter(r => r.planned > 0.004 || r.done > 0.004 || r.withdrawn > 0.004 || !categories.some(c => c.parentId === r.id));
   const sum = (list) => ({ planned: list.reduce((s, r) => s + r.planned, 0), done: list.reduce((s, r) => s + r.done, 0), withdrawn: list.reduce((s, r) => s + r.withdrawn, 0) });
   return { items, short: sum(items.filter(r => r.term === 'short')), long: sum(items.filter(r => r.term === 'long')), total: sum(items) };
 }

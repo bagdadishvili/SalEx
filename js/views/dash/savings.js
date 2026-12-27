@@ -10,6 +10,8 @@ import { expanded, markDone } from './shared.js';
 import { categoryCard } from './blocks.js';
 import { isOn } from '../../features.js';
 import { goalProgress } from '../../insights.js';
+import { reorderWithin } from '../../order.js';
+import { makeSortable } from '../../sortable.js';
 
 /**
  * 💰 One card for all savings: each saving (whose, short/long term) with plan and what is
@@ -30,7 +32,8 @@ export function savingsCard(ctx) {
   const list = el('div', { class: 'savings-list' });
   const goalsOn = isOn('goals');
   so.items.forEach(r => {
-    const done = r.open <= 0.5;
+    const none = r.planned <= 0.004 && r.done <= 0.004; // nothing planned this month: "0 / 0", no ✓
+    const done = !none && r.open <= 0.5;
     const cat = categories.find(c => c.id === r.id);
     const g = goalsOn ? goalProgress(cat, r.balance, ctx.key) : null;
     let goalBox = null;
@@ -45,9 +48,9 @@ export function savingsCard(ctx) {
         el('div', { class: 'goal-bar' }, [el('div', { class: 'goal-bar__fill', style: `width:${g.pct}%` })])
       ])];
     }
-    list.appendChild(el('div', { class: 'savings-item' + (done ? ' savings-item--done' : '') }, [
+    list.appendChild(el('div', { class: 'savings-item' + (done ? ' savings-item--done' : none ? ' savings-item--none' : ''), 'data-sid': r.id, 'data-sscope': 'savings' }, [
       el('div', { class: 'row__line' }, [
-        el('span', { class: 'savings-item__icon', text: done ? '✓' : '⏳' }),
+        el('span', { class: 'savings-item__icon', text: done ? '✓' : none ? '0' : '⏳' }),
         el('div', { class: 'row__name', title: r.name, text: r.name }),
         goalBox && !goalBox[1] ? goalBox[0] : null
       ]),
@@ -64,7 +67,10 @@ export function savingsCard(ctx) {
       goalBox ? goalBox[1] : null
     ]));
   });
-  card.appendChild(list);
+  card.appendChild(makeSortable(list, (scope, sids) => {
+    updateState(d => { d.settings.categoryOrder = reorderWithin(d.categories.map(c => c.id), sids); return d; });
+    rerender();
+  }));
   // money taken OUT of savings for an expense — one step, no editing of the transfer
   const spendBtn = el('button', { type: 'button', class: 'btn btn--secondary btn--sm', text: '💸 დანაზოგიდან დავხარჯე' });
   spendBtn.addEventListener('click', (e) => { e.stopPropagation(); openSpendFromSavingsDialog(ctx); });
@@ -74,8 +80,8 @@ export function savingsCard(ctx) {
   totals.appendChild(el('thead', {}, [el('tr', {}, [el('th', { text: '' }), el('th', { text: 'გეგმა' }), el('th', { text: 'გადარიცხული' }), anyOut ? el('th', { text: 'დაიხარჯა' }) : null].filter(Boolean))]));
   const row = (label, x, cls = '') => el('tr', { class: cls }, [el('th', { scope: 'row', text: label }), el('td', { text: m0(x.planned) }), el('td', { text: m0(x.done) }), anyOut ? el('td', { text: x.withdrawn > 0.004 ? `−${m0(x.withdrawn)}` : '—' }) : null].filter(Boolean));
   totals.appendChild(el('tbody', {}, [
-    so.short.planned > 0.004 ? row('მოკლევადიანი', so.short) : null,
-    so.long.planned > 0.004 ? row('გრძელვადიანი', so.long) : null,
+    so.items.some(r => r.term === 'short') ? row('მოკლევადიანი', so.short) : null,
+    so.items.some(r => r.term === 'long') ? row('გრძელვადიანი', so.long) : null,
     row('ჯამში', so.total, 'savings-totals__all')
   ].filter(Boolean)));
   card.appendChild(totals);
@@ -88,7 +94,7 @@ export function savingsCard(ctx) {
     toggle();
   });
   card.appendChild(btn);
-  if (so.items.length && so.items.every(r => r.open <= 0.5)) markDone(card, 'ყველაფერი გადარიცხულია');
+  if (so.total.planned + so.total.done > 0.004 && so.items.every(r => r.open <= 0.5)) markDone(card, 'ყველაფერი გადარიცხულია');
   if (!open) return card;
   const subCards = blocks.map(b => { const c = categoryCard(b, ctx); c.classList.add('savings-sub'); return c; });
   return [card, ...subCards];

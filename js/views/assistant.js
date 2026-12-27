@@ -1,30 +1,32 @@
-// views/assistant.js — "🤖 AI" page (v23):
-// Full persistent multi-thread chat workspace on this device (localStorage, never synced/exported),
-// 1-tap Gemini model & speed switcher, clear active-thread bar + thread history modal,
-// review-before-apply tool proposals (with Undo), and foldable "🩺 შემოწმება" diagnostics.
+// views/assistant.js — the assistant (v23, v27): a full chat that fills the screen.
+// Conversations stay on this device (localStorage, never synced/exported). Nothing is sent and
+// nothing is suggested until the user writes. Reads run at once; changes come as a proposal with
+// the exact old → new values (aiTools.previewCalls) and are written only after ✓ (or "კი") — one
+// step for "↩". Below the chat: the model and key, and the foldable "🩺 შემოწმება" diagnostics.
 
 import { getState, updateState, budgetMonthKey } from '../state.js';
 import { getSelectedMonth, monthLabelFull } from '../monthNav.js';
 import { renderMonthNav } from '../components.js';
 import { el, toast, undoToast, confirmDialog, infoTip, openModal } from '../ui.js';
 import { runDiagnostics, diagnosticsText } from '../diagnostics.js';
+import { lastStep } from '../history.js';
+import { undo } from '../undo.js';
+import { richText } from '../richtext.js';
 import { PROVIDERS, GEMINI_QUICK_MODELS, getAiConfig, setAiConfig, activeProvider, adapterFor, callModel, listModels, SYSTEM_PROMPT } from '../ai.js';
-import { Aliases, TOOL_DEFS, READ_TOOLS, NOTE_TOOL, isWriteTool, runRead, readLabel, snapshotText, applyCall, describeCall } from '../aiTools.js';
+import { Aliases, TOOL_DEFS, READ_TOOLS, NOTE_TOOL, isWriteTool, runRead, readLabel, snapshotText, contextUpdate, applyCall, previewCalls, describeApplied } from '../aiTools.js';
 
-const MAX_ROUNDS = 6;            // model turns per message (reading data in between)
-const TRIM_AT = 160000;          // characters of conversation before old turns are folded away
-const KEEP_AFTER_TRIM = 70000;
+const MAX_ROUNDS = 8;            // model turns per message (reading data in between)
+const TRIM_AT = 110000;          // characters of conversation before old turns are folded away
+const KEEP_AFTER_TRIM = 45000;
 
 const THREADS_STORE = 'familyBudget.aiThreads.v1';
 const LEGACY_SESSION_STORE = 'familyBudget.aiChat.v1';
 const MAX_THREADS = 25;
-const MAX_STORE_BYTES = 380000;
+const MAX_STORE_BYTES = 600000;
 
-const STARTER_PROMPTS = [
-  ['📊 ამ თვის მიმოხილვა', 'მოკლედ შემიჯამე ამ თვის ბიუჯეტი'],
-  ['🛒 კვება და საწვავი', 'რა დარჩა კვებაში და საწვავში?'],
-  ['⏳ გადასახდელები', 'რა გადასახადები დამრჩა ამ თვეში გადასახდელი?']
-];
+/** Typed instead of a tap on ✓ / ✕ — answered on the phone, without asking the model. */
+const YES = /^(კი|ჰო|ხო|დიახ|კარგი|კაი|ოკ|ოკეი|ok|okay|yes|ადასტურებ|ვადასტურებ|დადასტურება|შეასრულე|გააკეთე|შეინახე|ჩაწერე)([ ,]+(კი|შეასრულე|გააკეთე|შეინახე|ჩაწერე|ვადასტურებ|მადლობა))?[.! ✓👍]*$|^[✓✅👍]+$/iu;
+const NO = /^(არა|არ მინდა|გააუქმე|no|cancel)[.! ]*$|^[✕❌👎]+$/iu;
 
 function newThread(monthKey = '') {
   const now = new Date().toISOString();
@@ -40,6 +42,7 @@ function newThread(monthKey = '') {
     view: [],
     pending: [],
     lastCtx: '',
+    aliases: null,
     usage: { input: 0, cached: 0, output: 0 }
   };
 }
@@ -58,6 +61,7 @@ function hydrateThread(raw) {
   base.view = Array.isArray(raw.view) ? raw.view : [];
   base.pending = Array.isArray(raw.pending) ? raw.pending : [];
   base.lastCtx = String(raw.lastCtx || '');
+  base.aliases = raw.aliases || null;
   if (raw.usage) base.usage = { input: raw.usage.input || 0, cached: raw.usage.cached || 0, output: raw.usage.output || 0 };
   return base;
 }
@@ -101,11 +105,19 @@ function loadThreadStore() {
 
 const store = loadThreadStore();
 let busy = false;
-const aliasMap = new Map(); // threadId -> Aliases (runtime only)
+let stopper = null;          // AbortController of the answer being written
+let draftText = '';          // what is typed but not sent, kept while the page is redrawn
+let refresh = () => {};      // draws the page that is open now (an answer may arrive after leaving and coming back)
+const aliasMap = new Map();  // threadId -> Aliases
 
-function aliasesFor(id) {
-  if (!aliasMap.has(id)) aliasMap.set(id, new Aliases());
-  return aliasMap.get(id);
+/** Short ids of a conversation; saved with it, so "t5" means the same entry after a restart. */
+function aliasesFor(t) {
+  if (!aliasMap.has(t.id)) {
+    // conversations from before v27 have no saved ids: new numbers, so an old one can not hit the wrong entry
+    aliasMap.set(t.id, Aliases.from(t.aliases, t.aliases || !t.conv.messages.length ? 0 : 500));
+    if (!t.aliases) t.lastCtx = '';
+  }
+  return aliasMap.get(t.id);
 }
 
 function activeThread() {
@@ -128,6 +140,7 @@ function savedThreads() {
 function saveThreadStore() {
   try {
     if (typeof localStorage === 'undefined') return;
+    store.threads.forEach(t => { if (aliasMap.has(t.id)) t.aliases = aliasMap.get(t.id).dump(); });
     // Keep active thread + up to MAX_THREADS non-empty threads (newest first)
     const active = activeThread();
     const others = store.threads.filter(t => t.id !== active.id && hasMessages(t))
@@ -194,13 +207,17 @@ const fmtK = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n
 export function renderAssistant(root) {
   const container = el('div', { class: 'ai-view' });
   root.appendChild(container);
-  container.appendChild(renderMonthNav(() => { drawThreadBar(); drawLog(); drawChecks(); }));
+  container.appendChild(renderMonthNav(() => { drawThreadBar(); drawChecks(); }));
 
-  // ---- model, speed and key: one folded line above the chat (v25); open while there is no key ----
+  // ---- model, speed and key: one folded line below the chat; above it and open while there is no key ----
   const keyCard = el('details', { class: 'card ai-setup' });
   keyCard.open = !activeProvider().key;
-  container.appendChild(keyCard);
   let modelList = [];
+  function placeKeyCard() {
+    const above = !activeProvider().key;
+    if (above) { if (chatCard.previousSibling !== keyCard) container.insertBefore(keyCard, chatCard); }
+    else if (chatCard.nextSibling !== keyCard) container.insertBefore(keyCard, chatCard.nextSibling);
+  }
 
   function drawKey() {
     keyCard.innerHTML = '';
@@ -262,7 +279,7 @@ export function renderAssistant(root) {
 
     const providerSel = el('select', { 'aria-label': 'AI სერვისი' }, Object.entries(PROVIDERS).map(([id, pr]) => el('option', { value: id, text: pr.label })));
     providerSel.value = cfg.provider;
-    providerSel.addEventListener('change', () => { setAiConfig({ provider: providerSel.value }); modelList = []; drawKey(); drawThreadBar(); });
+    providerSel.addEventListener('change', () => { setAiConfig({ provider: providerSel.value }); modelList = []; drawKey(); placeKeyCard(); drawThreadBar(); });
 
     const keyIn = el('input', { type: 'password', autocomplete: 'off', placeholder: p.key ? '•••••••• (ჩაწერილია — ახალი ჩაანაცვლებს)' : p.keyHint, 'aria-label': 'API გასაღები' });
     const saveKey = el('button', { type: 'button', class: 'btn btn--primary btn--sm', text: 'შენახვა' });
@@ -271,10 +288,12 @@ export function renderAssistant(root) {
       setAiConfig({ keys: { [cfg.provider]: keyIn.value.trim() } });
       toast('გასაღები შენახულია ამ მოწყობილობაზე ✓');
       drawKey();
+      placeKeyCard();
+      drawThreadBar();
     });
     const removeKey = el('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: 'გასაღების წაშლა' });
     removeKey.addEventListener('click', async () => {
-      if (await confirmDialog('წავშალო ამ სერვისის API გასაღები ამ მოწყობილობიდან?')) { setAiConfig({ keys: { [cfg.provider]: '' } }); drawKey(); }
+      if (await confirmDialog('წავშალო ამ სერვისის API გასაღები ამ მოწყობილობიდან?')) { setAiConfig({ keys: { [cfg.provider]: '' } }); drawKey(); placeKeyCard(); }
     });
 
     const listId = 'ai-model-list';
@@ -327,24 +346,26 @@ export function renderAssistant(root) {
   const chatCard = el('div', { class: 'card ai-chat-card' });
   const threadBar = el('div', { class: 'ai-thread-bar' });
   const log = el('div', { class: 'ai-chat', 'aria-live': 'polite' });
-  const usageLine = el('div', { class: 'card__sub ai-usage' });
   const box = el('textarea', {
     class: 'ai-composer__input',
     placeholder: 'მიწერე AI-ს… მაგ.: კვებაში 35 € დავხარჯე',
     'aria-label': 'შეტყობინება AI-ს',
-    rows: '2'
+    rows: '3'
   });
+  box.value = draftText;
   const send = el('button', { type: 'button', class: 'btn btn--primary btn--sm ai-composer__send', text: 'გაგზავნა' });
   // which model answers, for which month — a tap opens the model settings
   const composerMeta = plain('button', 'ai-composer__meta', '');
   composerMeta.type = 'button';
-  composerMeta.addEventListener('click', () => { keyCard.open = !keyCard.open; if (keyCard.open) window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  composerMeta.addEventListener('click', () => { keyCard.open = !keyCard.open; if (keyCard.open) keyCard.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
 
   function autoSizeBox() {
     box.style.height = 'auto';
-    box.style.height = `${Math.min(200, Math.max(62, box.scrollHeight || 62))}px`;
+    // grows with the text, up to a third of the free screen — the rest stays for the conversation
+    const most = Math.max(120, Math.round((window.innerHeight || 700) * 0.32));
+    box.style.height = `${Math.min(most, Math.max(84, box.scrollHeight || 84))}px`;
   }
-  box.addEventListener('input', autoSizeBox);
+  box.addEventListener('input', () => { draftText = box.value; autoSizeBox(); });
 
   chatCard.append(
     threadBar,
@@ -352,10 +373,10 @@ export function renderAssistant(root) {
     el('div', { class: 'ai-input ai-composer' }, [
       box,
       el('div', { class: 'ai-composer__bar' }, [composerMeta, send])
-    ]),
-    usageLine
+    ])
   );
   container.appendChild(chatCard);
+  placeKeyCard();
 
   function openHistoryModal() {
     const wrap = el('div', { class: 'ai-history-modal' });
@@ -385,6 +406,7 @@ export function renderAssistant(root) {
             plain('div', 'ai-thread-item__meta', metaParts.filter(Boolean).join(' · '))
           ]);
           rowMain.addEventListener('click', () => {
+            if (busy) { toast('⏳ AI ფიქრობს…'); return; }
             store.activeId = item.id;
             saveThreadStore();
             closeModal();
@@ -396,6 +418,7 @@ export function renderAssistant(root) {
           const delBtn = el('button', { type: 'button', class: 'icon-btn icon-btn--sm', 'aria-label': 'საუბრის წაშლა', title: 'წაშლა', text: '🗑' });
           delBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            if (busy) { toast('⏳ AI ფიქრობს…'); return; }
             store.threads = store.threads.filter(x => x.id !== item.id);
             aliasMap.delete(item.id);
             if (store.activeId === item.id) {
@@ -417,6 +440,7 @@ export function renderAssistant(root) {
 
       const newBtn = el('button', { type: 'button', class: 'btn btn--primary btn--sm', text: '＋ ახალი საუბარი' });
       newBtn.addEventListener('click', () => {
+        if (busy) { toast('⏳ AI ფიქრობს…'); return; }
         const res = startNewThread(getSelectedMonth());
         closeModal();
         drawThreadBar();
@@ -428,6 +452,7 @@ export function renderAssistant(root) {
       if (saved.length > 1) {
         const clearAll = el('button', { type: 'button', class: 'btn btn--ghost btn--sm text-danger', text: '🧹 ყველას წაშლა' });
         clearAll.addEventListener('click', async () => {
+          if (busy) { toast('⏳ AI ფიქრობს…'); return; }
           if (!await confirmDialog('წავშალო ყველა შენახული საუბარი ამ მოწყობილობიდან?', { danger: true, confirmLabel: 'წაშლა' })) return;
           const t = newThread(getSelectedMonth());
           store.threads = [t];
@@ -455,7 +480,7 @@ export function renderAssistant(root) {
     const isFresh = !hasMessages(t);
     const savedCount = savedThreads().length;
     const msgCount = t.view.filter(v => v.who === 'user' || v.who === 'ai').length;
-    const monthText = monthLabelFull(t.monthKey || getSelectedMonth());
+    const monthText = monthLabelFull(getSelectedMonth()); // the month sent along with the next message
 
     const info = el('div', { class: 'ai-thread-bar__info' }, [
       el('div', { class: 'ai-thread-bar__title-row' }, [
@@ -498,40 +523,69 @@ export function renderAssistant(root) {
   function drawLog() {
     const t = activeThread();
     log.innerHTML = '';
-    if (!t.view.length) {
-      const starters = el('div', { class: 'ai-starters', 'data-noedit': '' }, STARTER_PROMPTS.map(([lbl, prompt]) => {
-        const b = el('button', { type: 'button', class: 'ai-starter-chip', text: lbl });
-        b.addEventListener('click', () => { box.value = prompt; autoSizeBox(); box.focus(); });
-        return b;
-      }));
-      log.appendChild(el('div', { class: 'ai-empty' }, [
-        el('div', { class: 'ai-empty__badge', text: `✨ ახალი საუბარი · ${monthLabelFull(getSelectedMonth())}` }),
-        el('div', { class: 'ai-empty__sub', text: 'მიწერე ხარჯი ან კითხვა — მაგალითზე შეხებითაც შეგიძლია დაწყება:' }),
-        starters
-      ]));
-    } else {
-      t.view.forEach(item => {
-        if (item.type === 'proposal') { log.appendChild(proposalNode(t, item)); return; }
-        log.appendChild(plain('div', `ai-msg ai-msg--${item.who}`, item.text));
-      });
-    }
-    if (busy) log.appendChild(el('div', { class: 'ai-msg ai-msg--sys', text: '⏳ AI ფიქრობს…' }));
-    log.scrollTop = log.scrollHeight;
+    let answer = null; // the newest answer and what belongs to it
+    t.view.forEach(item => {
+      if (item.type === 'proposal') { log.appendChild(proposalNode(t, item)); return; }
+      const box1 = plain('div', `ai-msg ai-msg--${item.who}`, item.who === 'ai' ? '' : item.text);
+      if (item.who === 'ai') { box1.appendChild(richText(item.text)); if (!answer) answer = box1; }
+      if (item.who === 'user') answer = null;
+      if (item.retry) box1.appendChild(retryButton(t, item));
+      log.appendChild(box1);
+    });
+    if (busy) log.appendChild(el('div', { class: 'ai-msg ai-msg--sys ai-msg--busy', text: '⏳ AI ფიქრობს…' }));
     const u = t.usage;
-    usageLine.textContent = u.input || u.output
-      ? `ამ საუბარში ≈ ${fmtK(u.input)} შემავალი ტოკენი (${fmtK(u.cached)} ქეშიდან) · ${fmtK(u.output)} გამავალი`
-      : '';
+    if (u.input || u.output) log.appendChild(el('div', { class: 'card__sub ai-usage', text: `ამ საუბარში ≈ ${fmtK(u.input)} შემავალი ტოკენი (${fmtK(u.cached)} ქეშიდან) · ${fmtK(u.output)} გამავალი` }));
+    send.textContent = busy ? '⏹' : 'გაგზავნა';
+    send.setAttribute('aria-label', busy ? 'შეჩერება' : 'გაგზავნა');
+    // the end of the conversation — but a long answer is shown from its beginning
+    log.scrollTop = log.scrollHeight;
+    if (answer && !busy) {
+      const top = answer.offsetTop - log.offsetTop - 8;
+      if (top < log.scrollTop) log.scrollTop = top;
+    }
+  }
+
+  function retryButton(t, item) {
+    const b = el('button', { type: 'button', class: 'btn btn--secondary btn--sm ai-retry', text: '↻ ხელახლა' });
+    b.addEventListener('click', () => {
+      if (busy) return;
+      const i = t.view.indexOf(item);
+      const mine = i > 0 && t.view[i - 1].who === 'user' ? 2 : 1; // the question is asked again, not written twice
+      t.view.splice(i - mine + 1, mine);
+      sendMessage(item.retry);
+    });
+    return b;
+  }
+
+  /** One change in plain words: what, and "old → new" under it. */
+  function changeNode(it) {
+    return el('div', { class: 'ai-change' }, [
+      plain('div', 'ai-change__title', `${it.icon} ${it.title}`),
+      ...(it.lines || []).map(l => plain('div', 'ai-change__line', l))
+    ]);
   }
 
   function proposalNode(t, item) {
-    const wrap = el('div', { class: 'ai-proposal' });
-    wrap.appendChild(el('div', { class: 'card__sub', text: item.done ? item.done : `შემოთავაზებული ცვლილებები (${monthLabelFull(item.key)}):` }));
+    const wrap = el('div', { class: `ai-proposal${item.done ? ' ai-proposal--done' : ''}` });
+    wrap.appendChild(el('div', { class: 'ai-proposal__head', text: item.done ? item.done : `შემოთავაზებული ცვლილებები (${monthLabelFull(item.key)}):` }));
+    const single = item.calls.length === 1;
     item.calls.forEach(c => {
-      const cb = el('input', { type: 'checkbox' });
+      const items = c.items && c.items.length ? c.items : [{ icon: '', title: c.label + (c.result && !c.items ? `\n→ ${c.result}` : ''), lines: [] }];
+      const list = el('div', { class: 'ai-proposal__items' }, items.slice(0, 6).map(changeNode));
+      if (items.length > 6) {
+        list.appendChild(el('details', { class: 'ai-proposal__more' }, [
+          el('summary', { text: `▼ კიდევ ${items.length - 6}` }), ...items.slice(6).map(changeNode)
+        ]));
+      }
+      if (c.failed) list.appendChild(plain('div', 'ai-change__line text-danger', `⚠️ ${c.failed}`));
+      const skipped = item.done && (c.checked === false || !c.ok);
+      const cls = `ai-proposal__row${skipped ? ' ai-proposal__row--off' : ''}`;
+      if (single || item.done) { wrap.appendChild(el('div', { class: cls }, [list])); return; }
+      const cb = el('input', { type: 'checkbox', 'aria-label': items[0].title });
       cb.checked = c.checked !== false && c.ok;
-      cb.disabled = !!item.done || !c.ok;
+      cb.disabled = !c.ok;
       cb.addEventListener('change', () => { c.checked = cb.checked; });
-      wrap.appendChild(el('label', { class: 'ai-proposal__row' }, [cb, plain('span', '', c.label + (c.result ? `\n→ ${c.result}` : ''))]));
+      wrap.appendChild(el('label', { class: cls }, [cb, list]));
     });
     if (!item.done) {
       const ok = el('button', { type: 'button', class: 'btn btn--primary btn--sm', text: '✓ შესრულება' });
@@ -546,32 +600,36 @@ export function renderAssistant(root) {
   const resultOf = (c, content, error = false) => ({ id: c.id, gid: c.gid || null, name: c.name, content, ...(error ? { error: true } : {}) });
 
   function applyProposal(t, item, yes) {
-    const A = aliasesFor(t.id);
+    if (item.done) return;
+    const A = aliasesFor(t);
     const results = [];
-    if (yes) {
-      const chosen = item.calls.filter(c => c.checked !== false && c.ok);
-      const s = getState();
-      const before = JSON.parse(JSON.stringify({ months: s.months, categories: s.categories, templates: s.templates, settings: s.settings }));
+    const chosen = yes ? item.calls.filter(c => c.checked !== false && c.ok) : [];
+    if (chosen.length) {
+      let done = 0;
+      const stepBefore = lastStep();
       updateState(d => {
         item.calls.forEach(c => {
           if (!chosen.includes(c)) { results.push(resultOf(c, c.ok ? 'not done: the user did not tick it' : `not done: ${c.label}`, !c.ok)); return; }
+          // each change on its own copy: one that fails half-way leaves nothing behind
+          const next = JSON.parse(JSON.stringify(d));
           try {
-            c.result = '✓ ' + applyCall(d, item.key, c, A);
-            results.push(resultOf(c, `done: ${c.result}`));
-          } catch (e) { c.result = `⚠️ ${e.message}`; results.push(resultOf(c, `error: ${e.message}`, true)); }
+            const label = applyCall(next, item.key, c, A);
+            c.items = describeApplied(d, next, item.key); // what really happened
+            Object.keys(d).forEach(k => { delete d[k]; });
+            Object.assign(d, next);
+            done += 1;
+            results.push(resultOf(c, `done: ${label}`));
+          } catch (e) { c.failed = e.message; results.push(resultOf(c, `error: ${e.message}`, true)); }
         });
         return d;
       });
-      item.done = `✓ შესრულდა ${chosen.length} ცვლილება`;
-      undoToast('AI-ს ცვლილებები შესრულდა', () => {
-        updateState(d => {
-          const keep = { texts: d.settings.texts, aiNotes: d.settings.aiNotes };
-          d.months = before.months; d.categories = before.categories; d.templates = before.templates;
-          d.settings = { ...before.settings, ...keep };
-          return d;
+      item.done = `✓ შესრულდა ${done} ცვლილება`;
+      const step = lastStep();
+      if (step && step !== stepBefore) {
+        undoToast('AI-ს ცვლილებები შესრულდა', () => {
+          if (lastStep() === step) undo(); else toast('მას შემდეგ სხვა რამეც შეიცვალა — გამოიყენე ღილაკი ↩');
         });
-        toast('დაბრუნდა ✓');
-      });
+      }
     } else {
       item.calls.forEach(c => results.push(resultOf(c, 'not done: the user declined')));
       item.done = '✕ უარყოფილია';
@@ -598,9 +656,18 @@ export function renderAssistant(root) {
     }
   }
 
-  async function sendMessage() {
-    const text = box.value.trim();
+  async function sendMessage(again = null) {
+    const text = (typeof again === 'string' ? again : box.value).trim();
     if (!text || busy) return;
+    const clearBox = () => { if (typeof again !== 'string') { box.value = ''; draftText = ''; autoSizeBox(); } };
+    const open = activeThread().view.find(v => v.type === 'proposal' && !v.done);
+    if (open && (YES.test(text) || NO.test(text))) { // the answer to ✓ / ✕, typed
+      const cur = activeThread();
+      cur.view.push({ who: 'user', text });
+      clearBox();
+      applyProposal(cur, open, YES.test(text));
+      return;
+    }
     const p = activeProvider();
     if (!p.key) { toast('ჯერ აირჩიე AI და ჩაწერე გასაღები (ზემოთ)', 'error'); return; }
     const key = getSelectedMonth();
@@ -617,7 +684,7 @@ export function renderAssistant(root) {
     t.updatedAt = new Date().toISOString();
 
     const A = adapterFor(p);
-    const aliases = aliasesFor(t.id);
+    const aliases = aliasesFor(t);
     t.view.forEach(v => {
       if (v.type === 'proposal' && !v.done) {
         v.done = '— გამოტოვებულია';
@@ -627,45 +694,61 @@ export function renderAssistant(root) {
     trimIfLong(t, A);
     const snap = snapshotText(getState(), key, aliases);
     const texts = [];
-    if (snap !== t.lastCtx) { texts.push(snap); t.lastCtx = snap; }
+    const news = contextUpdate(t.lastCtx, snap); // only what the model does not know yet
+    if (news) texts.push(news);
+    const ctxBefore = t.lastCtx;
+    t.lastCtx = snap;
     texts.push(text);
     const startLen = t.conv.messages.length;
     const owed = t.pending;
     t.conv.messages.push(...A.userTurn(owed, texts));
     t.pending = [];
     t.view.push({ who: 'user', text });
-    box.value = '';
-    autoSizeBox();
+    clearBox();
     busy = true;
+    stopper = typeof AbortController === 'function' ? new AbortController() : null;
     saveThreadStore();
     drawThreadBar();
     drawLog();
     try {
-      await converse(t, key, A, aliases);
+      await converse(t, key, A, aliases, stopper && stopper.signal);
     } catch (e) {
-      t.view.push({ who: 'sys', text: `⚠️ ${e.message}` });
+      // the unfinished turn is taken out again, as if it had not been sent
+      const stopped = e.name === 'AbortError';
+      t.view.push({ who: 'sys', text: stopped ? '⏹ შეჩერებულია' : `⚠️ ${e.message}`, retry: text });
       t.conv.messages.length = Math.min(t.conv.messages.length, startLen);
-      t.pending = owed.concat(t.pending);
-      t.lastCtx = '';
+      t.pending = owed;
+      t.lastCtx = ctxBefore;
     } finally {
       busy = false;
+      stopper = null;
       t.updatedAt = new Date().toISOString();
       saveThreadStore();
-      drawThreadBar();
-      drawLog();
+      refresh();
     }
   }
 
-  /** Model turns: reads run at once (and the model continues); changes wait for ✓. */
-  async function converse(t, key, A, aliases) {
+  /**
+   * Model turns: reads run at once and the model goes on; changes are tried out on a copy. What
+   * can not work goes straight back to the model — the user only sees proposals that will work.
+   */
+  async function converse(t, key, A, aliases, signal) {
+    let emptyBefore = false;
+    let corrections = 0;
     for (let round = 0; round < MAX_ROUNDS; round++) {
-      const res = await callModel(t.conv, SYSTEM_PROMPT, TOOL_DEFS);
-      t.conv.messages.push(res.message);
+      const last = round === MAX_ROUNDS - 1;
+      const res = await callModel(t.conv, SYSTEM_PROMPT, TOOL_DEFS, signal);
       ['input', 'cached', 'output'].forEach(k => { t.usage[k] += res.usage[k] || 0; });
-      if (res.text) t.view.push({ who: 'ai', text: res.text });
+      if (!res.text && !res.calls.length && res.stop === 'end' && !emptyBefore && !last) { emptyBefore = true; continue; } // an empty answer: once more
+      t.conv.messages.push(res.message);
+      const said = res.text ? { who: 'ai', text: res.text } : null;
+      if (said) t.view.push(said);
       if (res.stop === 'refusal') { t.view.push({ who: 'sys', text: 'AI-მ ამ მოთხოვნაზე პასუხი არ გასცა. სცადე სხვაგვარად ჩამოყალიბება.' }); return; }
       if (res.stop === 'max') t.view.push({ who: 'sys', text: 'პასუხი შუაზე გაწყდა — სცადე უფრო მოკლე კითხვა.' });
-      if (!res.calls.length) return;
+      if (!res.calls.length) {
+        if (!said) t.view.push({ who: 'sys', text: 'AI-მ ცარიელი პასუხი დააბრუნა — სცადე ხელახლა.' });
+        return;
+      }
       const results = [];
       const writes = [];
       res.calls.forEach(c => {
@@ -683,20 +766,41 @@ export function renderAssistant(root) {
         }
       });
       if (writes.length) {
-        if (!res.text) t.view.push({ who: 'ai', text: 'გავამზადე შემდეგი ცვლილებები — გადახედე ქვემოთ და დაადასტურე ✓-ით, ან მომწერე თუ რამე შევცვალო:' });
-        t.view.push({ type: 'proposal', key, calls: writes.map(c => ({ ...c, checked: true, ...describeCall(getState(), key, c, aliases) })) });
-        t.pending.push(...results);
-        return;
+        const tried = previewCalls(getState(), key, writes, aliases);
+        const good = tried.filter(x => x.ok).length;
+        if (good < tried.length && !last && corrections < 2) {
+          corrections += 1;
+          if (said) t.view.splice(t.view.indexOf(said), 1); // it announced changes that are not ready yet
+          writes.forEach((c, i) => results.push(resultOf(c, tried[i].ok
+            ? 'not shown to the user yet: another call of this answer failed — correct that one and send all calls again'
+            : tried[i].same ? 'no change: the data already has these values — leave this call out' : `error: ${tried[i].label}`, !tried[i].ok)));
+        } else if (good) {
+          if (!res.text) t.view.push({ who: 'ai', text: 'გავამზადე შემდეგი ცვლილებები — გადახედე ქვემოთ და დაადასტურე ✓-ით, ან მომწერე თუ რამე შევცვალო:' });
+          t.view.push({ type: 'proposal', key, calls: writes.map((c, i) => ({ ...c, checked: true, ...tried[i] })) });
+          t.pending.push(...results);
+          return;
+        } else { // it did not manage: say why instead of trying on and on
+          t.view.push({ who: 'sys', text: tried[0].label });
+          t.pending.push(...results, ...writes.map((c, i) => resultOf(c, `error: ${tried[i].label}`, true)));
+          return;
+        }
       }
-      if (round === MAX_ROUNDS - 1) { t.pending.push(...results); break; }
+      if (last) { t.pending.push(...results); break; }
       t.conv.messages.push(...A.userTurn(results, []));
-      drawLog();
+      saveThreadStore();
+      refresh();
     }
     t.view.push({ who: 'sys', text: 'AI-მ ბევრი ნაბიჯი გადადგა — სცადე უფრო კონკრეტული კითხვა.' });
   }
 
-  send.addEventListener('click', sendMessage);
-  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) sendMessage(); });
+  send.addEventListener('click', () => { if (busy) { if (stopper) stopper.abort(); } else sendMessage(); });
+  // with a real keyboard Enter sends and Shift+Enter starts a new line; on the phone Enter is a new line
+  const hasMouse = typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.shiftKey || !(e.ctrlKey || e.metaKey || hasMouse)) return;
+    e.preventDefault();
+    if (!busy) sendMessage();
+  });
 
   // ---- foldable diagnostics & notes below chat ----
   const checksAcc = el('details', { class: 'card settings-acc ai-checks-acc' });
@@ -740,8 +844,8 @@ export function renderAssistant(root) {
     checksAcc.open = wasOpen;
   }
 
+  refresh = () => { drawThreadBar(); drawLog(); drawChecks(); };
   drawKey();
-  drawThreadBar();
-  drawLog();
-  drawChecks();
+  refresh();
+  autoSizeBox();
 }

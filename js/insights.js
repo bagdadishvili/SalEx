@@ -3,7 +3,7 @@
 // category trends, exchange-rate impact and "what if". No DOM, no state changes.
 
 import {
-  computeSalarySplit, computeRemaining, planFor, familyOf, targetEur, totalIncome, topIdOf, txnPaidEur, txnPlannedEur,
+  computeSalarySplit, computeRemaining, savingsCategories, planFor, familyOf, targetEur, totalIncome, topIdOf, txnPaidEur, txnPlannedEur,
   isEnvelope, isExtra, isFromSavings, isSavingsTxn, isTwoStep, gelToEur, isTemplateDueInMonth, FREE_BUCKET_ID
 } from './calc.js';
 
@@ -25,19 +25,21 @@ const isBill = (t) => !isEnvelope(t) && !isExtra(t) && !isFromSavings(t);
 /**
  * What each person moves after the salary: to the shared account, to savings, and the money for
  * the bills debited from their own account (two-step bills). done = month.payday[p][step] dates.
+ * The savings step stays with 0 € too (v27) — there is just nothing to do in it.
  */
 export function paydaySteps(month, categories, settings, keepDebits = true) {
   const sp = computeSalarySplit(month, categories, settings, { mode: 'equal', keepDebits });
   const done = month.payday || {};
+  const saves = new Set(savingsCategories(categories).map(c => c.owner || 'shared'));
   return ['giorgi', 'nino'].map(p => {
     const P = sp.persons[p];
     const own = month.transactions.filter(t => t.account === p && isTwoStep(t, categories));
     const ownOpen = own.filter(t => !t.paid && !t.transferredAt);
     const steps = [
       { id: 'toShared', amount: P.toShared },
-      { id: 'savings', amount: P.savings },
+      { id: 'savings', amount: P.savings, show: saves.has(p) || saves.has('shared'), auto: P.savings <= 0.5 },
       { id: 'debits', amount: own.reduce((s, t) => s + txnPlannedEur(t, month.exchangeRate), 0), open: ownOpen.length, auto: own.length > 0 && !ownOpen.length }
-    ].filter(s => s.amount > 0.5)
+    ].filter(s => s.amount > 0.5 || s.show)
       .map(s => ({ ...s, done: !!(done[p] && done[p][s.id]) || !!s.auto }));
     return { person: p, steps, allDone: steps.every(s => s.done) };
   });
@@ -127,26 +129,45 @@ export function forecastTemplate(months, tpl, forKey, n = 6) {
 
 // ---------------- 📊 category trends ----------------
 
-/** Paid € per month of one top category (or 'spend' = all spending) for the last n months up to toKey. */
+/**
+ * Paid € per month of one top category for the last n months up to toKey. topId may also be
+ * 'spend' = all spending, 'own' = without money taken from savings, 'saved' = only that money.
+ * Moving money INTO savings is never spending. Each month: { key, paid = own + saved, own, saved,
+ * savedBy: { giorgi, nino, shared } (whose saving it came from), target, empty }.
+ */
 export function categoryTrend(state, topId, toKey, n = 12) {
   const cats = state.categories;
+  const all = ['spend', 'own', 'saved'].includes(topId);
   const out = [];
   for (let i = n - 1; i >= 0; i--) {
     const k = shiftKey(toKey, -i);
     const m = state.months[k];
-    if (!m) { out.push({ key: k, paid: 0, target: 0, empty: true }); continue; }
+    if (!m) { out.push({ key: k, paid: 0, own: 0, saved: 0, savedBy: {}, target: 0, empty: true }); continue; }
     const { categories: rc } = planFor(m, cats, null);
     const T = totalIncome(m);
     const inTop = (t) => {
       const top = topIdOf(cats, t.categoryId);
-      if (topId === 'spend') return top !== null && !isSavingsTxn(t, cats);
+      if (all) return (top !== null || isFromSavings(t)) && !isSavingsTxn(t, cats);
       return top === topId;
     };
-    const paid = m.transactions.filter(inTop).reduce((s, t) => s + txnPaidEur(t, m.exchangeRate), 0);
+    let own = 0, saved = 0;
+    const savedBy = {};
+    m.transactions.filter(inTop).forEach(t => {
+      const eur = txnPaidEur(t, m.exchangeRate);
+      if (!isFromSavings(t)) { own += eur; return; }
+      const from = cats.find(c => c.id === t.fromSavings);
+      const who = (from && from.owner) || 'shared';
+      saved += eur;
+      savedBy[who] = (savedBy[who] || 0) + eur;
+    });
+    if (topId === 'own') { saved = 0; Object.keys(savedBy).forEach(p => delete savedBy[p]); }
+    if (topId === 'saved') own = 0;
+    const paid = own + saved;
     let target = 0;
-    if (topId === 'spend') target = rc.filter(c => !c.parentId && c.goalType !== 'min').reduce((s, c) => s + familyOf(rc, c).reduce((a, x) => a + targetEur(x, T), 0), 0);
+    if (topId === 'saved') target = 0;
+    else if (all) target = rc.filter(c => !c.parentId && c.goalType !== 'min').reduce((s, c) => s + familyOf(rc, c).reduce((a, x) => a + targetEur(x, T), 0), 0);
     else if (topId !== FREE_BUCKET_ID) { const top = rc.find(c => c.id === topId); target = top ? familyOf(rc, top).reduce((a, x) => a + targetEur(x, T), 0) : 0; }
-    out.push({ key: k, paid, target, empty: !m.transactions.some(t => t.paid) });
+    out.push({ key: k, paid, own, saved, savedBy, target, empty: !m.transactions.some(t => t.paid) });
   }
   return out;
 }
@@ -171,6 +192,39 @@ export function fxImpact(months, fromKey, toKey) {
   });
   const sum = (f) => rows.reduce((s, r) => s + r[f], 0);
   return { rows, gel: sum('gel'), eurPaid: sum('eurPaid'), gain: sum('gain'), avgRate: sum('eurPaid') > 0 ? sum('gel') / sum('eurPaid') : 0 };
+}
+
+const lariOf = (t) => Number(t.paid ? (t.amountActual ?? t.amountPlanned) : t.amountPlanned) || 0;
+const rateOf = (t, m) => (t.paid && t.rateAtPayment > 0 ? t.rateAtPayment : m.exchangeRate);
+
+/** Lari entries of a month: [{ id, name, gel, eur }], the biggest first. */
+export function lariPayments(month) {
+  return month.transactions.filter(t => t.currency === 'GEL' && lariOf(t) > 0 && rateOf(t, month) > 0)
+    .map(t => ({ id: t.id, name: t.name, gel: lariOf(t), eur: lariOf(t) / rateOf(t, month) }))
+    .sort((a, b) => b.gel - a.gel);
+}
+
+/** The rate lari were really exchanged at in a month (weighted), or null if none was paid. */
+export function paidLariRate(month) {
+  const paid = month ? month.transactions.filter(t => t.currency === 'GEL' && t.paid && lariOf(t) > 0 && rateOf(t, month) > 0) : [];
+  const eur = paid.reduce((s, t) => s + lariOf(t) / rateOf(t, month), 0);
+  return eur > 0 ? paid.reduce((s, t) => s + lariOf(t), 0) / eur : null;
+}
+
+/**
+ * The same lari in the n months before `key`, newest first: what they cost then and how much more
+ * (+) or less (−) they cost now. The rate of a month is the one really paid; without payments
+ * history(monthKey) gives an estimate (approx) or null — such a month is left out.
+ */
+export function lariThen(months, key, gel, eurNow, history = () => null, n = 12) {
+  const rows = [];
+  for (let i = 1; i <= n; i++) {
+    const k = shiftKey(key, -i);
+    const real = paidLariRate(months[k]);
+    const rate = real || history(k);
+    if (rate > 0) rows.push({ key: k, ago: i, rate, approx: !real, eur: gel / rate, diff: eurNow - gel / rate });
+  }
+  return rows;
 }
 
 // ---------------- 🧮 what if ----------------

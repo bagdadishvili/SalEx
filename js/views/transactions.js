@@ -9,9 +9,11 @@ import { openEnvelopeDialog } from '../envelope.js';
 import { t, tx, personName, genitive } from '../texts.js';
 import { fetchEurGelRate } from '../rates.js';
 import { el, openModal, confirmDialog, toast, undoToast, formatDate, whenHistorySettled } from '../ui.js';
-import { getSelectedMonth, onMonthChange } from '../monthNav.js';
+import { getSelectedMonth, onMonthChange, getUiPref, setUiPref } from '../monthNav.js';
 import { isOn } from '../features.js';
 import { renderMonthNav, renderFab, listRow, categoryOptions, PAYER_LABELS } from '../components.js';
+import { arrangeEntries, entryKey, monthOrder, reorderWithin } from '../order.js';
+import { makeSortable } from '../sortable.js';
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -48,7 +50,14 @@ export function renderTransactions(root) {
   clearSearchBtn.addEventListener('click', () => { searchQuery = ''; searchIn.value = ''; clearSearchBtn.hidden = true; draw(); searchIn.focus(); });
   // v26: "prepare the month" lives on the templates page (an unprepared month shows its banner here)
   const groupToggle = el('button', { type: 'button', class: 'filter-btn filter-btn--alone', ...tx('btn.groupByCategory') });
-  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn]), groupToggle]));
+  // v27: own order (drag & drop) ⇄ by date; shown once the month has an own order
+  const dateToggle = el('button', { type: 'button', class: 'filter-btn filter-btn--alone filter-btn--icon', 'aria-label': 'თარიღით დალაგება', title: 'თარიღით დალაგება', text: '📅' });
+  dateToggle.addEventListener('click', () => {
+    setUiPref('txnByDate', !getUiPref('txnByDate', false));
+    toast(getUiPref('txnByDate', false) ? 'დალაგებულია თარიღით' : 'დალაგებულია შენი რიგით');
+    draw();
+  });
+  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn]), dateToggle, groupToggle]));
 
   // v26: two full-width switches — status, then who pays. Nothing scrolls sideways.
   const statusRow = el('div', { class: 'filter-bar' });
@@ -75,6 +84,9 @@ export function renderTransactions(root) {
 
   const list = el('div', { class: 'list' });
   container.appendChild(list);
+  const dragHint = el('div', { class: 'drag-hint', text: '↕ დასალაგებლად დააჭირე ხანგრძლივად და გადაათრიე' });
+  container.appendChild(dragHint);
+  makeSortable(list, (scope, sids) => { saveEntryOrder(getSelectedMonth(), sids); draw(); });
 
   function setStatusFilter(v) { statusFilter = v; drawFilterState(); draw(); }
   function setOwnerFilter(v) { ownerFilter = v; drawFilterState(); draw(); }
@@ -98,10 +110,10 @@ export function renderTransactions(root) {
 
   function draw() {
     const key = getSelectedMonth();
-    if (!getState().months[key]) updateState(draft => { initMonth(draft, key); return draft; });
+    if (!getState().months[key]) updateState(draft => { initMonth(draft, key); return draft; }, { auto: true });
     const auto = getState().settings.newMonthMode === 'auto';
     if ((auto || monthIsPrepared(getState(), key)) && monthNeedsGeneration(getState(), key)) {
-      updateState(draft => { generateMonthTransactions(draft, key); return draft; });
+      updateState(draft => { generateMonthTransactions(draft, key); return draft; }, { auto: true });
     }
     prepBanner.innerHTML = '';
     if (!auto && !monthIsPrepared(getState(), key) && getState().templates.length) {
@@ -132,7 +144,12 @@ export function renderTransactions(root) {
     if (ownerFilter !== 'all') txns = txns.filter(t => (t.account || 'shared') === ownerFilter);
     const q = searchQuery.trim().toLowerCase();
     if (q) txns = txns.filter(t => (t.name || '').toLowerCase().includes(q) || (t.note || '').toLowerCase().includes(q));
-    txns.sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
+    const hasOrder = monthOrder(state.months, key).length > 0;
+    const byDate = hasOrder && getUiPref('txnByDate', false);
+    dateToggle.hidden = !hasOrder;
+    dateToggle.setAttribute('aria-pressed', String(byDate));
+    txns = arrangeEntries(txns, state.months, key, byDate);
+    dragHint.hidden = txns.length < 2;
 
     // Totals for the currently visible (filtered) set.
     const planned = txns.reduce((s, t) => s + txnPlannedEur(t, month.exchangeRate), 0);
@@ -160,7 +177,7 @@ export function renderTransactions(root) {
     }
 
     if (!groupByBucket) {
-      txns.forEach(tr => list.appendChild(entryRow(tr, month, key, categories, draw)));
+      txns.forEach(tr => list.appendChild(entryRow(tr, month, key, categories, draw, { sort: { id: entryKey(tr), scope: 'txn' } })));
     } else {
       // One group per category (as in the "კატეგორიები" page), with count and sum.
       const order = [];
@@ -179,7 +196,7 @@ export function renderTransactions(root) {
           el('span', {}, [cat.color ? el('span', { class: 'color-dot', style: `background:${cat.color}` }) : null, ` ${cat.name}`]),
           el('span', { class: 'tabular-nums', text: `${group.length} · ${formatMoney(sum, 'EUR', 0)}` })
         ]));
-        group.forEach(tr => list.appendChild(entryRow(tr, month, key, categories, draw)));
+        group.forEach(tr => list.appendChild(entryRow(tr, month, key, categories, draw, { sort: { id: entryKey(tr), scope: `txn:${cat.id}` } })));
       });
     }
   }
@@ -191,6 +208,20 @@ function filterBtn(label, onClick, tkey) {
   const btn = el('button', { class: 'filter-btn', text: label, 'aria-pressed': 'false', ...(tkey ? { 'data-tkey': tkey } : {}) });
   btn.addEventListener('click', onClick);
   return btn;
+}
+
+/**
+ * Saves the new sequence of the rows on screen (maybe only a filtered part of the month) as the
+ * month's own order; later months without an own order follow it.
+ */
+export function saveEntryOrder(key, sids) {
+  setUiPref('txnByDate', false);
+  updateState(d => {
+    const m = d.months[key];
+    const all = arrangeEntries(m.transactions, d.months, key).map(entryKey);
+    m.order = reorderWithin([...new Set(all)], sids);
+    return d;
+  });
 }
 
 /** "26.11" — the year is added only in the tooltip. */

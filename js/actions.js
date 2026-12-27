@@ -6,6 +6,8 @@
 import { todayISO, FREE_BUCKET_ID, budgetMonthKey, freezeSalaryDates } from './state.js';
 import { envelopeUsed, formatMoney, isEnvelope, savingsCategories, gelToEur, isTwoStep } from './calc.js';
 import { setPlanTarget } from './plan.js';
+import { initMonth, planMonth, applyMonthPreparation, addTemplateToMonth } from './monthEngine.js';
+import { reorderWithin, arrangeEntries, entryKey } from './order.js';
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -121,6 +123,30 @@ export function envelopeMarkSpent(draft, key, { envelopeId, amount = null }) {
   return `✓ ${env.name}: ${formatMoney(v, env.currency)} დახარჯულად ჩაითვალა`;
 }
 
+/** Corrects or removes one purchase already written into a budget. */
+export function envelopeEditSpend(draft, key, { envelopeId, spendId, amount = null, note = null, date = null, remove = false }) {
+  const m = needMonth(draft, key);
+  const env = needTxn(m, envelopeId);
+  const sp = (env.spends || []).find(s => s.id === spendId);
+  if (!sp) throw new Error(`„${env.name}"-ში ასეთი ხარჯი ვერ მოიძებნა (${spendId})`);
+  if (remove) {
+    env.spends = env.spends.filter(s => s.id !== spendId);
+    return `🗑 ${env.name}: ${formatMoney(sp.amount, env.currency)}`;
+  }
+  if (amount !== null && amount !== undefined) sp.amount = needAmount(amount);
+  if (note !== null && note !== undefined) sp.note = String(note).slice(0, 200);
+  if (date) sp.date = isoDate(date);
+  return `✎ ${env.name}: ${formatMoney(sp.amount, env.currency)}`;
+}
+
+/** Closes a budget for the month (nothing more is expected from it) or opens it again. */
+export function envelopeClose(draft, key, { envelopeId, closed = true }) {
+  const env = needTxn(needMonth(draft, key), envelopeId);
+  if (!isEnvelope(env)) throw new Error(`„${env.name}" ბიუჯეტი (კვება/საწვავი) არ არის`);
+  env.paid = !!closed;
+  return `${closed ? '🔒' : '🔓'} ${env.name}`;
+}
+
 /**
  * Moves budget between two food/fuel budgets of the same month (e.g. 40 € left in fuel were
  * spent on food from the same account). Plans change only for THIS month; total stays the same.
@@ -174,6 +200,88 @@ export function setIncome(draft, key, { giorgi = null, nino = null }) {
   if (nino !== null && nino !== undefined) { m.income.nino = round2(nino); parts.push(`ნინო ${formatMoney(m.income.nino, 'EUR')}`); }
   if (!parts.length) throw new Error('არაფერი შეიცვალა');
   return `💶 შემოსავალი: ${parts.join(', ')}`;
+}
+
+/** The balance seen in the bank app (null = not known). */
+export function setBankBalance(draft, key, { account, amount }) {
+  const m = needMonth(draft, key);
+  if (!['shared', 'giorgi', 'nino'].includes(account)) throw new Error('account: shared, giorgi ან nino');
+  m.bank = JSON.parse(JSON.stringify(m.bank || {}));
+  if (amount === null || amount === undefined || amount === '') { delete m.bank[account]; return '🏦 —'; }
+  if (!Number.isFinite(Number(amount))) throw new Error(`არასწორი თანხა: ${amount}`);
+  m.bank[account] = { amount: round2(amount), at: new Date().toISOString() };
+  return `🏦 ${formatMoney(round2(amount), 'EUR')}`;
+}
+
+/** Payday checklist: one step of one person done / not done. "debits" also marks the bills as transferred. */
+export function setPaydayStep(draft, key, { person, step, done = true }) {
+  const m = needMonth(draft, key);
+  if (!['giorgi', 'nino'].includes(person)) throw new Error('person: giorgi ან nino');
+  if (!['toShared', 'savings', 'debits'].includes(step)) throw new Error('step: toShared, savings ან debits');
+  m.payday = JSON.parse(JSON.stringify(m.payday || {}));
+  m.payday[person] = m.payday[person] || {};
+  if (done) m.payday[person][step] = todayISO(); else delete m.payday[person][step];
+  if (done && step === 'debits') {
+    m.transactions.forEach(t => { if (t.account === person && !t.paid && !t.transferredAt && isTwoStep(t, draft.categories)) t.transferredAt = todayISO(); });
+  }
+  return `✅ ${person}: ${step}`;
+}
+
+/** Fills a month from the templates due in it, as the preparation screen does; `skip` = templates left out. */
+export function prepareMonth(draft, key, { skip = [] } = {}) {
+  initMonth(draft, key);
+  const due = planMonth(draft, key).due;
+  const out = new Set(skip);
+  const added = applyMonthPreparation(draft, key, {
+    items: due.map(x => ({ tplId: x.tpl.id, include: !out.has(x.tpl.id) && !(x.skipped && !x.existing) }))
+  });
+  return `📅 ${key}: +${added}`;
+}
+
+/** One template's entry in a month (also when it is not due there, or was deleted there before). */
+export function addFromTemplate(draft, key, { templateId, amount = null }) {
+  const tpl = draft.templates.find(t => t.id === templateId);
+  if (!tpl) throw new Error(`შაბლონი ვერ მოიძებნა (${templateId})`);
+  if (!addTemplateToMonth(draft, templateId, key)) throw new Error(`„${tpl.name}" ამ თვეში უკვე არის`);
+  const t = draft.months[key].transactions.find(x => x.templateId === templateId);
+  if (amount !== null && amount !== undefined) t.amountPlanned = needAmount(amount);
+  return `➕ ${tpl.name}: ${formatMoney(t.amountPlanned, t.currency)} (${key})`;
+}
+
+/** An entry goes to another month (same day of the month). */
+export function moveTransaction(draft, key, { txnId, toMonth }) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(toMonth || ''))) throw new Error('to_month: YYYY-MM');
+  if (toMonth === key) throw new Error('ჩანაწერი უკვე ამ თვეშია');
+  const m = needMonth(draft, key);
+  const t = needTxn(m, txnId);
+  if (isEnvelope(t) || t.fromEnvelope) throw new Error('ბიუჯეტი (კვება/საწვავი) სხვა თვეში ვერ გადავა');
+  const to = initMonth(draft, toMonth);
+  const [y, mo] = toMonth.split('-').map(Number);
+  const day = Math.min(Number((t.dueDate || '').slice(8, 10)) || 1, new Date(y, mo, 0).getDate());
+  const { _u, _uf, ...rest } = t;
+  const twice = t.templateId && to.transactions.some(x => x.templateId === t.templateId);
+  to.transactions.push({ ...rest, id: uid('txn'), templateId: twice ? null : (t.templateId || null), dueDate: `${toMonth}-${String(day).padStart(2, '0')}` });
+  if (t.templateId && !twice && !to.preparedAt && !to.transactions.some(x => x.templateId && x.templateId !== t.templateId)) to.addedSingly = true;
+  m.transactions = m.transactions.filter(x => x.id !== txnId);
+  if (t.templateId && !(m.skipTemplates || []).includes(t.templateId)) m.skipTemplates = [...(m.skipTemplates || []), t.templateId];
+  return `⇄ ${t.name}: ${key} → ${toMonth}`;
+}
+
+/** The family's own order (the same as dragging the rows): the given ids in their new sequence. */
+export function setOrder(draft, key, { type, ids }) {
+  if (!Array.isArray(ids) || ids.length < 2) throw new Error('მინიმუმ ორი ჩანაწერია საჭირო');
+  if (type === 'transaction') {
+    const m = needMonth(draft, key);
+    const keys = ids.map(id => entryKey(needTxn(m, id)));
+    m.order = reorderWithin([...new Set(arrangeEntries(m.transactions, draft.months, key).map(entryKey))], keys);
+  } else if (type === 'template') {
+    ids.forEach(id => { if (!draft.templates.some(t => t.id === id)) throw new Error(`შაბლონი ვერ მოიძებნა (${id})`); });
+    draft.settings.templateOrder = reorderWithin(draft.templates.map(t => t.id), ids);
+  } else if (type === 'category') {
+    ids.forEach(id => needCategory(draft, id));
+    draft.settings.categoryOrder = reorderWithin(draft.categories.map(c => c.id), ids);
+  } else throw new Error('type: transaction, template ან category');
+  return '↕ დალაგება';
 }
 
 /** Plan target of a category or free money, from this month on (or this month only). */
@@ -316,7 +424,7 @@ export function updateRecord(draft, key, { type, id = null, fields }) {
   Object.assign(rec, clean);
   if (type === 'transaction' || type === 'template') {
     if ('account' in clean) rec.owner = clean.account;
-    if (type === 'transaction' && 'paid' in clean) {
+    if (type === 'transaction' && 'paid' in clean && !isEnvelope(rec)) { // a budget is only closed or open
       if (clean.paid) { rec.paidAt = rec.paidAt || todayISO(); rec.amountActual = rec.amountActual ?? rec.amountPlanned; } else { rec.paidAt = null; rec.rateAtPayment = null; }
     }
   }
@@ -391,5 +499,6 @@ export function deleteRecord(draft, key, { type, id = null }) {
 /** Runs a list of {action, input} — used by the assistant after the user confirms. */
 export const ACTIONS = {
   addExpense, spendFromSavings, envelopeSpend, envelopeSetLeft, envelopeMarkSpent, moveEnvelopeBudget, markPaid, setTxnAmount,
+  envelopeEditSpend, envelopeClose, setBankBalance, setPaydayStep, prepareMonth, addFromTemplate, moveTransaction, setOrder,
   setIncome, setTarget, setStatus, updateRecord, createRecord, deleteRecord
 };

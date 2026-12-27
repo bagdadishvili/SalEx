@@ -102,13 +102,13 @@ export function renderDashboard(root) {
 
   function ensureCurrentMonth() {
     const key = getSelectedMonth();
-    if (!getState().months[key]) updateState(draft => { initMonth(draft, key); return draft; });
+    if (!getState().months[key]) updateState(draft => { initMonth(draft, key); return draft; }, { auto: true });
     // Only a PREPARED month is topped up automatically (e.g. a template added later).
     // An unprepared month shows the preparation card instead — nothing appears silently.
     // (Setting "new month: automatically" restores the old silent behaviour.)
     const auto = getState().settings.newMonthMode === 'auto';
     if ((auto || monthIsPrepared(getState(), key)) && monthNeedsGeneration(getState(), key)) {
-      updateState(draft => { generateMonthTransactions(draft, key); return draft; });
+      updateState(draft => { generateMonthTransactions(draft, key); return draft; }, { auto: true });
     }
     return key;
   }

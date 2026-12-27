@@ -5,14 +5,15 @@ import { getSelectedMonth, setSelectedMonth, shiftSelectedMonth, MONTH_NAMES_SHO
 import { budgetMonthKey, FREE_BUCKET_ID } from './state.js';
 import { resolveTopCategory } from './calc.js';
 import { personName, personTag } from './texts.js';
+import { undoButton } from './undo.js';
 
 const YEAR_RANGE_BACK = 3;
 const YEAR_RANGE_FWD = 4;
 
 /**
- * Month selector on ONE line (v25): "◀ [month ▾] [year ▾] ▶  [დღეს]" — calls onChange(newKey)
+ * Month selector on ONE line (v25): "◀ [month ▾] [year ▾] ▶  [დღეს] ↩" — calls onChange(newKey)
  * after updating the shared selection. It stays at the top while the page scrolls. "დღეს" appears
- * only when another month is selected. (v26: no lock here — a closed month has its own card.)
+ * only when another month is selected; "↩" (v27) takes back the last change.
  */
 export function renderMonthNav(onChange) {
   const wrap = el('div', { class: 'month-nav' });
@@ -78,7 +79,7 @@ export function renderMonthNav(onChange) {
   yearSelect.addEventListener('change', commitFromSelects);
   monthSelect.addEventListener('change', commitFromSelects);
 
-  wrap.append(prev, monthSelect, yearSelect, next, today);
+  wrap.append(prev, monthSelect, yearSelect, next, today, undoButton());
   return wrap;
 }
 
@@ -105,9 +106,10 @@ export function renderFab(label, onClick) {
  *   date  [who pays]  note / ≈ € ......... [⇄] [button]
  *
  * The dot is the category colour. `action` = one element for the right side (payButton, ＋ …).
+ * `sort` = { id, scope }: the row can be dragged up and down (sortable.js).
  */
-export function listRow({ name, color, colorTitle, amount, amountSub, date, dateTitle, payer, amountBad, note, noteTitle, action, open, cls = '' }) {
-  const row = el('div', { class: `row ${cls}`.trim() });
+export function listRow({ name, color, colorTitle, amount, amountSub, date, dateTitle, payer, amountBad, note, noteTitle, action, open, cls = '', sort = null }) {
+  const row = el('div', { class: `row ${cls}`.trim(), ...(sort ? { 'data-sid': sort.id, 'data-sscope': sort.scope } : {}) });
   const openBtn = open ? tapToOpen(row, open) : null;
   row.append(
     el('div', { class: 'row__line' }, [

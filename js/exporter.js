@@ -28,7 +28,7 @@ export function exportJson() {
   const state = getState();
   const json = JSON.stringify(state, null, 2);
   downloadBlob(json, `family-budget-backup-${todayISO()}.json`, 'application/json');
-  updateState(draft => { draft.settings.lastBackupAt = new Date().toISOString(); return draft; });
+  updateState(draft => { draft.settings.lastBackupAt = new Date().toISOString(); return draft; }, { auto: true });
 }
 
 export function canShareFiles() {
@@ -48,7 +48,7 @@ export async function shareJsonBackup() {
     if (e && e.name === 'AbortError') return false;
     throw e;
   }
-  updateState(draft => { draft.settings.lastBackupAt = new Date().toISOString(); return draft; });
+  updateState(draft => { draft.settings.lastBackupAt = new Date().toISOString(); return draft; }, { auto: true });
   return true;
 }
 

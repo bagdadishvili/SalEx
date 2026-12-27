@@ -21,6 +21,8 @@ import { getRatesToken, setRatesToken } from '../rates.js';
 import { t } from '../texts.js';
 import { cardEnabled, DASH_SECTIONS, sectionOf } from './dashboard.js';
 import { runDiagnostics, diagnosticsText } from '../diagnostics.js';
+import { reorderWithin } from '../order.js';
+import { makeSortable } from '../sortable.js';
 
 const CARD_LABELS = {
   summary: 'თვის მიმოხილვა', income: 'შემოსავალი', rate: 'კურსი', georgia: 'საქართველოში გადასარიცხი',
@@ -302,7 +304,7 @@ function renderAppearance() {
         const down = el('button', { class: 'icon-btn', 'aria-label': 'ქვემოთ', text: '▼' });
         if (pos === inSec.length - 1) down.disabled = true;
         down.addEventListener('click', () => swapKeys(key, inSec[pos + 1]));
-        orderList.appendChild(el('div', { class: 'order-list__item' + (isHidden ? ' order-list__item--hidden' : '') }, [
+        orderList.appendChild(el('div', { class: 'order-list__item' + (isHidden ? ' order-list__item--hidden' : ''), 'data-sid': key, 'data-sscope': `card:${secId}` }, [
           el('span', { text: cardLabel(s, key) }),
           el('div', { class: 'order-list__buttons' }, [eye, up, down])
         ]));
@@ -310,7 +312,12 @@ function renderAppearance() {
     });
   }
   drawOrder();
+  makeSortable(orderList, (scope, sids) => {
+    updateState(d => { d.settings.dashboardCardOrder = reorderWithin(effectiveCardOrder(d.settings, d.categories), sids); return d; });
+    drawOrder();
+  });
   card.appendChild(orderList);
+  card.appendChild(el('div', { class: 'drag-hint', text: '↕ დასალაგებლად დააჭირე ხანგრძლივად და გადაათრიე' }));
 
   return card;
 }

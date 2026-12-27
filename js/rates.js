@@ -52,12 +52,13 @@ async function fetchBankRatesUncached(token = getRatesToken()) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
   // Without the "raw" media type GitHub wraps the file in base64.
-  if (body && typeof body.content === 'string' && body.encoding === 'base64') return parseRates(JSON.parse(atob(body.content.replace(/s/g, ''))));
+  if (body && typeof body.content === 'string' && body.encoding === 'base64') return parseRates(JSON.parse(atob(body.content.replace(/\s/g, ''))));
   return parseRates(body);
 }
 
-async function fromNbg() {
-  const data = await getJson('https://nbg.gov.ge/gw/api/ct/monetarypolicy/currencies/en/json/?currencies=EUR');
+/** Official rate of the National Bank: today's, or of a past day (YYYY-MM-DD). */
+async function fromNbg(date = '') {
+  const data = await getJson(`https://nbg.gov.ge/gw/api/ct/monetarypolicy/currencies/en/json/?currencies=EUR${date ? `&date=${date}` : ''}`);
   const entry = Array.isArray(data) ? data[0] : null;
   const cur = entry && Array.isArray(entry.currencies) ? entry.currencies.find(c => c.code === 'EUR') : null;
   const rate = cur ? Number(cur.rate) / (Number(cur.quantity) || 1) : NaN;
@@ -83,13 +84,48 @@ export async function fetchEurGelRate() {
   } catch (e0) {
     for (const fn of [fromNbg, fromErApi]) {
       try {
-        const r = await fn();
+        const r = await fn();   // no argument = today
         return { rate: r.rate, sell: null, at: r.date, kind: 'official', source: 'ოფიციალური კურსი (ბანკის კურსი ვერ ჩაიტვირთა)', stale: false };
       } catch { /* try next */ }
     }
     console.warn('[rates] all sources failed', e0);
     throw new Error('კურსის ჩამოტვირთვა ვერ მოხერხდა — შეამოწმე ინტერნეტი ან ჩაწერე ხელით');
   }
+}
+
+// ---------------- past months (v27) ----------------
+// For "what did these lari cost then": the official rate of a past day (National Bank), turned
+// into a bank rate with today's ratio of the two. Kept on this device — past rates never change.
+
+const HISTORY_KEY = 'familyBudget.fxHistory.v1';
+let historyTried = 0;
+
+function readHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '{}') || {}; } catch { return {}; }
+}
+
+/** Estimated bank rate on a past day (YYYY-MM-DD), or null if not downloaded yet. */
+export function pastRate(date) {
+  const h = readHistory();
+  return h[date] > 0 ? h[date] * (h.ratio > 0 ? h.ratio : 1) : null;
+}
+
+/** Downloads the missing days once. Resolves true if something new arrived. */
+export async function loadPastRates(dates) {
+  const h = readHistory();
+  const missing = dates.filter(d => !(h[d] > 0));
+  if (!missing.length || Date.now() - historyTried < 60000) return false;
+  historyTried = Date.now();
+  let got = 0;
+  try {
+    const bank = await fetchBankRates();
+    if (bank.official > 0) h.ratio = Math.round((bank.buy / bank.official) * 100000) / 100000;
+  } catch { /* the official rate alone is close enough */ }
+  await Promise.all(missing.map(async d => {
+    try { h[d] = (await fromNbg(d)).rate; got += 1; } catch { /* offline: next time */ }
+  }));
+  if (got) try { localStorage.setItem(HISTORY_KEY, JSON.stringify(h)); } catch { /* not remembered */ }
+  return got > 0;
 }
 
 // ---------------- "Update now" (on demand) ----------------

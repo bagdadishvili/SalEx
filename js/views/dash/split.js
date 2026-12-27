@@ -1,6 +1,6 @@
 // views/dash/split.js — "💸 ვინ რამდენი გადარიცხოს (50/50)": who transfers what, two variants.
 
-import { computeSalarySplit, formatMoney, formatPercent } from '../../calc.js';
+import { computeSalarySplit, formatMoney, formatPercent, savingsCategories } from '../../calc.js';
 import { el } from '../../ui.js';
 import { tx, personName } from '../../texts.js';
 import { getUiPref, setUiPref } from '../../monthNav.js';
@@ -45,7 +45,7 @@ export function splitCard({ month, categories, settings, rerender }) {
     view === 'keep'
       ? row('split.keep', 'keepForDebits', { hideIfZero: true })
       : row('split.back', 'backFromShared', { hideIfZero: true }),
-    row('split.savings', 'savings', { hideIfZero: true }),
+    row('split.savings', 'savings', { hideIfZero: !savingsCategories(categories).length }),
     row('split.free', 'free', { strong: true })
   ].filter(Boolean)));
   card.appendChild(table);

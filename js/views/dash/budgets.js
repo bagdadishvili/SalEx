@@ -9,16 +9,20 @@ import { envelopeMarkSpent, moveEnvelopeBudget } from '../../actions.js';
 import { el, openModal, toast, undoToast, formatDate } from '../../ui.js';
 import { tx, genitive, dative, personTag } from '../../texts.js';
 import { openEnvelopeDialog } from '../../envelope.js';
-import { entryRow } from '../transactions.js';
+import { entryRow, saveEntryOrder } from '../transactions.js';
+import { arrangeEntries, entryKey } from '../../order.js';
+import { makeSortable } from '../../sortable.js';
 import { expanded, progressBar, cardHead } from './shared.js';
 
 export function envelopesCard({ month, key, rerender }) {
-  const envs = month.transactions.filter(isEnvelope);
+  const envs = arrangeEntries(month.transactions.filter(isEnvelope), getState().months, key);
   if (!envs.length) return [];
   const card = el('div', { class: 'card stat-card stat-card--wide' });
   card.appendChild(el('div', { class: 'stat-card__label', ...tx('card.envelopes') }));
   const leftAll = envs.reduce((acc, t) => acc + txnRemainingEur(t, month.exchangeRate, month.transactions), 0);
   card.appendChild(el('div', { class: 'stat-card__value tabular-nums', text: `დარჩა ${formatMoney(leftAll, 'EUR', 0)}` }));
+  const list = el('div', { class: 'envelope-list' });
+  card.appendChild(makeSortable(list, (scope, sids) => { saveEntryOrder(key, sids); rerender(); }));
   envs.forEach(t => {
     // Extras bought with this money (🧺 card) are part of what is spent from it.
     const extrasFromIt = envelopeExtras(t, month.transactions, month.exchangeRate);
@@ -38,7 +42,7 @@ export function envelopesCard({ month, key, rerender }) {
     const subParts = [];
     if (perDay) subParts.push(perDay.replace(/^\s*·\s*/, ''));
     if (extrasFromIt > 0) subParts.push(`🧺 ${formatMoney(extrasFromIt, t.currency, 0)}`);
-    card.appendChild(el('div', { class: 'envelope-row' + (t.paid ? ' envelope-row--closed' : '') }, [
+    list.appendChild(el('div', { class: 'envelope-row' + (t.paid ? ' envelope-row--closed' : ''), 'data-sid': entryKey(t), 'data-sscope': 'env' }, [
       el('div', { class: 'envelope-row__main' }, [
         el('div', { class: 'envelope-row__top' }, [
           el('span', { class: 'envelope-row__name', text: t.name }),

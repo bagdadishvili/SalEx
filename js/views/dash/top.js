@@ -33,7 +33,7 @@ export async function autoRefreshRate(key, rerender) {
     const fresh = getState().months[key];
     if (!fresh || (fresh.rateSource && fresh.rateSource.kind === 'manual')) return;
     if (Math.abs((fresh.exchangeRate || 0) - r.rate) < 0.00005 && fresh.rateSource && fresh.rateSource.at === r.at) return;
-    updateState(d => { d.months[key].exchangeRate = r.rate; d.months[key].rateSource = rateSourceFrom(r); return d; });
+    updateState(d => { d.months[key].exchangeRate = r.rate; d.months[key].rateSource = rateSourceFrom(r); return d; }, { auto: true });
     rerender();
   } catch { /* offline — keep the current rate */ }
 }

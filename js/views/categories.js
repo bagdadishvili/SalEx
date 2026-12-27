@@ -11,6 +11,8 @@ import { pickColor, COLOR_PRESETS, freePseudoCategory, PAYER_LABELS, renderMonth
 import { personTag } from '../texts.js';
 import { setPlanTarget, planInMonth } from '../plan.js';
 import { initMonth } from '../monthEngine.js';
+import { reorderWithin } from '../order.js';
+import { makeSortable } from '../sortable.js';
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -174,7 +176,8 @@ function renderPlan(wrap, redraw) {
     calc();
     // The link to real money: what this month's entries of this category add up to.
     const hint = isSaving ? `ამ თვეში ჩანაწერებით: ${formatMoney(plannedHere, 'EUR', 0)}` : `ამ თვის ხარჯები: ${formatMoney(plannedHere, 'EUR', 0)}`;
-    const row = el('div', { class: 'plan-row' + (cat ? ' row' : '') + (depth ? ' plan-row--child' : '') }, [
+    const sort = cat ? { 'data-sid': cat.id, 'data-sscope': depth ? `cat:${cat.parentId}` : 'cat', ...(depth ? { 'data-swith': cat.parentId } : {}) } : {};
+    const row = el('div', { class: 'plan-row' + (cat ? ' row' : '') + (depth ? ' plan-row--child' : ''), ...sort }, [
       planName(label, color),
       el('div', { class: 'plan-row__who', 'data-noedit': '' }, [
         ownerChip(owner),
@@ -193,7 +196,7 @@ function renderPlan(wrap, redraw) {
   ]);
   /** A category without a target of its own (free spending, or its parent is gone). */
   const addPlainRow = (cat) => {
-    const row = el('div', { class: 'row plan-row' }, [
+    const row = el('div', { class: 'row plan-row', 'data-sid': cat.id, 'data-sscope': 'cat:plain' }, [
       planName(cat.name, cat.color),
       el('div', { class: 'plan-row__who', 'data-noedit': '' }, [
         ownerChip(cat.owner), parentLabel(state, cat) ? el('span', { text: parentLabel(state, cat) }) : null
@@ -226,7 +229,11 @@ function renderPlan(wrap, redraw) {
     ]));
   }
   card.appendChild(sumEl);
-  card.appendChild(rows);
+  card.appendChild(makeSortable(rows, (scope, sids) => {
+    updateState(d => { d.settings.categoryOrder = reorderWithin(d.categories.map(c => c.id), sids); return d; });
+    redraw();
+  }));
+  if (state.categories.length > 1) card.appendChild(el('div', { class: 'drag-hint', text: '↕ დასალაგებლად დააჭირე ხანგრძლივად და გადაათრიე' }));
   card.appendChild(el('details', { class: 'help-details plan-help' }, [
     el('summary', { text: '🔗 როგორ არის დაკავშირებული გეგმა, კატეგორიები და დეშბორდი' }),
     el('ul', { class: 'plan-help__list' }, [

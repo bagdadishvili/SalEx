@@ -4,8 +4,10 @@
 import { parseAmountInput } from '../../calc.js';
 import { el, infoTip } from '../../ui.js';
 import { tx } from '../../texts.js';
-import { entryRow, openTransactionForm } from '../transactions.js';
+import { entryRow, openTransactionForm, saveEntryOrder } from '../transactions.js';
 import { navigate } from '../../app.js';
+import { arrangeEntries, entryKey } from '../../order.js';
+import { makeSortable } from '../../sortable.js';
 
 /** Which expandable cards are open (kept while the app runs, so a redraw keeps them open). */
 export const expanded = new Set();
@@ -70,8 +72,7 @@ export function markDone(card, text) {
  */
 export function attachDetails(card, id, ctx, filterFn, preset = null) {
   const { month, key, rerender } = ctx;
-  const txns = month.transactions.filter(filterFn)
-    .sort((a, b) => (a.paid - b.paid) || (a.dueDate || '').localeCompare(b.dueDate || ''));
+  const txns = arrangeEntries(month.transactions.filter(filterFn), ctx.state.months, key).sort((a, b) => a.paid - b.paid);
   const open = expanded.has(id);
   card.classList.add('card--expandable');
   const toggle = () => { if (expanded.has(id)) expanded.delete(id); else expanded.add(id); rerender(); };
@@ -87,7 +88,9 @@ export function attachDetails(card, id, ctx, filterFn, preset = null) {
 
   const box = el('div', { class: 'card-details' });
   if (!txns.length) box.appendChild(el('div', { class: 'card__sub', text: 'ამ თვეში ჩანაწერი არ არის.' }));
-  box.appendChild(el('div', { class: 'card-list' }, txns.map(tr => entryRow(tr, month, key, ctx.categories, rerender))));
+  // the same own order as on the expenses page, draggable here too (open and paid ones apart)
+  const rows = txns.map(tr => entryRow(tr, month, key, ctx.categories, rerender, { sort: { id: entryKey(tr), scope: `${id}:${tr.paid ? 'paid' : 'open'}` } }));
+  box.appendChild(makeSortable(el('div', { class: 'card-list' }, rows), (scope, sids) => { saveEntryOrder(key, sids); rerender(); }));
   const actions = el('div', { class: 'btn-row card-details__actions' });
   if (preset) {
     const add = el('button', { type: 'button', class: 'btn btn--secondary btn--sm', text: '+ ახალი ხარჯი აქ' });

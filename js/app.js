@@ -14,6 +14,7 @@ import { renderTemplates } from './views/templates.js';
 import { renderCategories } from './views/categories.js';
 import { renderSettings } from './views/settings.js';
 import { renderAssistant } from './views/assistant.js';
+import { undoButton, setUndoRedraw } from './undo.js';
 
 const routes = {
   dashboard: renderDashboard,
@@ -325,6 +326,9 @@ function init() {
 
   // "✎ edit texts" mode: tap any underlined text → rename it. A bar at the top ends the mode.
   installTextEditing(askNewText, rerender);
+  // "↩" on the pages without a month bar (the bar has its own)
+  setUndoRedraw(() => { applyAppearance(); rerender(); });
+  document.querySelector('.app-header__row')?.insertBefore(undoButton(), document.getElementById('sync-dot'));
   const editBar = el('div', { class: 'text-edit-bar', hidden: 'true', 'data-noedit': '' }, [
     el('span', { text: '✎ რედაქტირების რეჟიმი — შეეხე ნებისმიერ მონიშნულ ტექსტს' }),
     el('button', { type: 'button', class: 'btn btn--primary btn--sm', text: 'დასრულება' })
@@ -391,7 +395,7 @@ function askNewText(key, current, def) {
 }
 
 /** Shown in Settings; bump together with CACHE_VERSION in sw.js. */
-export const APP_VERSION = '26';
+export const APP_VERSION = '27';
 
 export { applyAppearance };
 

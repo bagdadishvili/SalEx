@@ -3,6 +3,8 @@
 
 import { saveSnapshot, summarizeState } from './backup.js';
 import { stampChanges, restampAll, fillMissingStamps, EPOCH } from './records.js';
+import { applyListOrder } from './order.js';
+import { recordStep, clearHistory } from './history.js';
 
 const STORAGE_KEY = 'familyBudget.v1';
 const CURRENT_VERSION = 7;
@@ -374,9 +376,13 @@ function migrate(raw) {
   if (!raw.settings.dashboardCardOrder.includes('summary')) {
     raw.settings.dashboardCardOrder.unshift('summary');
   }
+  // the family's own orders (v27, order.js) are lists of ids — anything else is ignored
+  const idList = (x) => Array.isArray(x) && x.every(k => typeof k === 'string');
+  ['categoryOrder', 'templateOrder'].forEach(f => { if (f in raw.settings && !idList(raw.settings[f])) delete raw.settings[f]; });
+  Object.values(raw.months || {}).forEach(m => { if (m && 'order' in m && !idList(m.order)) delete m.order; });
   if (!raw.updatedAt) raw.updatedAt = PRISTINE_UPDATED_AT;
   raw.version = CURRENT_VERSION;
-  return raw;
+  return applyListOrder(raw);
 }
 
 /**
@@ -459,11 +465,12 @@ export function ensureMonth(target, key) {
  * Mutate state via a callback that receives a deep clone; result replaces state.
  * No-op mutations (nothing actually changed) are ignored entirely — no save, no
  * updatedAt bump, no sync push.
+ * Each change is a step for "↩" (history.js); { auto: true } = the app did it by itself, no step.
  */
-export function updateState(mutator) {
+export function updateState(mutator, { auto = false } = {}) {
   const before = JSON.stringify(state);
   const draft = deepClone(state);
-  const result = mutator(draft) || draft;
+  const result = applyListOrder(mutator(draft) || draft);
   result.updatedAt = state.updatedAt;
   if (JSON.stringify(result) === before) return state;
   const now = new Date().toISOString();
@@ -471,6 +478,7 @@ export function updateState(mutator) {
   result.updatedAt = now;
   const me = deviceName();
   if (me) result.lastEditor = me; // shown on the other phone as "who changed it"
+  if (!auto) recordStep(state, result);
   state = result;
   saveState();
   notify();
@@ -581,6 +589,7 @@ export function replaceState(newState, { reason = 'before-import', stamp = false
   }
   ensureMonth(monthKey());
   saveStateImmediate();
+  if (source !== 'sync') clearHistory(); // other data now: the old steps do not belong to it
   notify();
   notifyReplaced(source);
   return state;
@@ -591,6 +600,7 @@ export function wipeState() {
   state = seedState();
   state.updatedAt = new Date().toISOString();
   saveStateImmediate();
+  clearHistory();
   notify();
   notifyReplaced('wipe');
   return state;
