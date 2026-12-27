@@ -401,7 +401,7 @@ function askNewText(key, current, def) {
 }
 
 /** Shown in Settings; bump together with CACHE_VERSION in sw.js. */
-export const APP_VERSION = '29';
+export const APP_VERSION = '30';
 
 export { applyAppearance };
 

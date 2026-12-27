@@ -99,8 +99,15 @@ export function makeSortable(list, onOrder) {
     blocks.forEach(b => b.nodes.forEach(n => { n.style.transform = ''; n.classList.remove('is-lifted'); }));
     if (!commit || to === from) return;
     const sids = blocks.map(b => b.sid);
-    sids.splice(to, 0, sids.splice(from, 1)[0]);
-    onOrder(scope, sids);
+    const sid = sids.splice(from, 1)[0];
+    sids.splice(to, 0, sid);
+    // several ticked rows: they gather where this one was dropped, in their own sequence
+    const also = blocks.filter(b => b.nodes[0].classList.contains('is-picked')).map(b => b.sid);
+    if (also.length > 1 && also.includes(sid)) {
+      const rest = sids.filter(s => !also.includes(s));
+      const at = sids.slice(0, sids.indexOf(sid)).filter(s => !also.includes(s)).length;
+      onOrder(scope, [...rest.slice(0, at), ...also, ...rest.slice(at)]);
+    } else onOrder(scope, sids);
   }
 
   /** The click that follows a drag must not open the row. */

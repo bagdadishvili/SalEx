@@ -17,10 +17,10 @@ import { revealInSettings } from './settings.js';
 import { summaryCard, incomeCard, rateCard, autoRefreshRate } from './dash/top.js';
 import { dueCard, georgiaCard, categoryCard } from './dash/blocks.js';
 import { savingsCard } from './dash/savings.js';
-import { envelopesCard, extrasCard } from './dash/budgets.js';
+import { extrasCard } from './dash/budgets.js';
 import { splitCard } from './dash/split.js';
 import { yearCard } from './dash/period.js';
-import { calendarCard, bankCard } from './dash/flow.js';
+import { bankCard } from './dash/flow.js';
 import { paydayCard, paydayDone } from './dash/payday.js';
 import { reserveCard, closeCard } from './dash/planning.js';
 import { trendsCard, fxCard, whatIfCard } from './dash/analysis.js';
@@ -37,11 +37,9 @@ const CARD_RENDERERS = {
   savings: savingsCard,
   year: yearCard,
   due: dueCard,
-  envelopes: envelopesCard,
   extras: extrasCard,
   split: splitCard,
   payday: paydayCard,
-  calendar: calendarCard,
   bank: bankCard,
   reserve: reserveCard,
   close: closeCard,
@@ -54,7 +52,7 @@ const CARD_RENDERERS = {
 };
 
 /** Optional cards and the feature (Settings → 🧩 ფუნქციები) that switches them on. */
-const CARD_FEATURE = { payday: 'payday', calendar: 'calendar', bank: 'bank', reserve: 'reserve', close: 'close', trends: 'trends', fx: 'fx', whatif: 'whatIf' };
+const CARD_FEATURE = { payday: 'payday', bank: 'bank', reserve: 'reserve', close: 'close', trends: 'trends', fx: 'fx', whatif: 'whatIf' };
 
 /**
  * v20: the dashboard is split into sections, so each one is short (less scrolling).
@@ -62,7 +60,7 @@ const CARD_FEATURE = { payday: 'payday', calendar: 'calendar', bank: 'bank', res
  */
 export const DASH_SECTIONS = [['main', '📋 მთავარი'], ['money', '💶 ფული'], ['analysis', '📊 ანალიზი'], ['all', 'ყველა']];
 const SECTION_OF = {
-  summary: 'main', due: 'main', payday: 'main', calendar: 'main', close: 'main', envelopes: 'main', extras: 'main',
+  summary: 'main', due: 'main', payday: 'main', close: 'main', extras: 'main',
   income: 'money', rate: 'money', bank: 'money', georgia: 'money', savings: 'money', reserve: 'money', split: 'money',
   year: 'analysis', trends: 'analysis', fx: 'analysis', whatif: 'analysis',
   ledger: 'analysis', outlook: 'analysis'
@@ -97,6 +95,16 @@ export function renderDashboard(root) {
 
   const cardsWrap = el('div', { class: 'card-grid' });
   container.appendChild(cardsWrap);
+  const openIn = (card) => !!card.querySelector('.card-expand[aria-expanded="true"]');
+  cardsWrap.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-card]');
+    if (!card || !openIn(card)) return;
+    const id = card.dataset.card;
+    setTimeout(() => {
+      const now = [...cardsWrap.children].find(c => c.dataset.card === id);
+      if (now && !openIn(now) && now.getBoundingClientRect().top < 60) window.scrollTo({ top: Math.max(0, now.getBoundingClientRect().top + window.scrollY - 62) });
+    }, 0);
+  }, true);
 
   unsubscribe = onMonthChange(() => {
     // View was replaced by another route — stop listening instead of drawing into detached DOM.
@@ -158,12 +166,12 @@ export function renderDashboard(root) {
       const renderer = CARD_RENDERERS[cardKey];
       if (renderer) {
         const out = renderer(ctx);
-        (Array.isArray(out) ? out : [out]).forEach(node => cardsWrap.appendChild(node));
+        (Array.isArray(out) ? out : [out]).forEach(node => { node.dataset.card = cardKey; cardsWrap.appendChild(node); });
         return;
       }
       // Not a fixed card — it's a user category block.
       const b = dash.buckets.find(x => x.id === cardKey);
-      if (b) cardsWrap.appendChild(categoryCard(b, ctx));
+      if (b) { const c = categoryCard(b, ctx); c.dataset.card = cardKey; cardsWrap.appendChild(c); }
     });
     if (!cardsWrap.querySelector('.card:not(.prepare-card)')) {
       cardsWrap.appendChild(el('div', { class: 'empty-state', text: 'ამ ნაწილში ბარათები დამალულია ან ფუნქცია გამორთულია — შეცვლა: პარამეტრები → 🧩 ფუნქციები / გარეგნობა.' }));

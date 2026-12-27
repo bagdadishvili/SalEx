@@ -787,7 +787,7 @@ a.btn, label.btn { display: inline-flex; align-items: center; justify-content: c
 .row__amount { flex: none; display: flex; align-items: baseline; gap: 6px; font-size: 0.875rem; font-weight: 700; line-height: 1.35; white-space: nowrap; }
 .row__amount-sub { font-size: var(--fs-xs); font-weight: 400; color: var(--text-muted); }
 .row__date { flex: none; width: min(2.25rem, 10.8cqw); white-space: nowrap; }
-.row__meta { flex: none; width: min(5.25rem, 25.3cqw); line-height: 1.4; }
+.row__meta { flex: none; min-width: min(5.25rem, 25.3cqw); line-height: 1.4; }
 .row__meta .chip { padding: 1px 7px; font-size: inherit; white-space: nowrap; }
 .row__note { flex: 1 1 0; min-width: 0; overflow: hidden; letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
 .row__actions { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; }
@@ -998,7 +998,24 @@ a.btn, label.btn { display: inline-flex; align-items: center; justify-content: c
 .payday-group + .payday-group, .payday-group + .payday-shared { border-top: 1px solid var(--border); }
 .payday-group__head { display: flex; justify-content: space-between; gap: var(--space-2); font-size: 0.9rem; font-weight: 700; }
 .payday-shared { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
-.payday-shared .fact-line { margin-top: 4px; }
+.row__note:empty { display: none; }
+.row__line--sub > .row__actions { margin-left: auto; }
+.row__line--sub .row__meta .chip { padding-left: 5px; padding-right: 6px; }
+.summary-budgets .envelope-card__actions { margin: 0; padding: 0; }
+.payday-shared__line { display: flex; justify-content: space-between; gap: var(--space-2); padding: 5px 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+.summary-budgets { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.due-card__next + .card-expand { margin-top: 0; }
+.bank-field > input { margin-top: 6px; }
+.tpl-banks { width: 100%; margin-bottom: var(--space-2); }
+.txn-group-title--drag { padding: 8px 14px; margin: 0; background: var(--surface-2); touch-action: manipulation; cursor: grab; }
+.is-picking .row { cursor: pointer; }
+.is-picking .row .row__actions { pointer-events: none; opacity: 0.4; }
+.row.is-picked { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
+.is-picking > .fab { display: none; }
+.pick-bar { position: fixed; left: 50%; bottom: calc(var(--tab-bar-h) + 12px + var(--safe-bottom)); z-index: 19; display: flex; align-items: center; gap: 4px; width: min(calc(100vw - 20px), 440px); padding: 7px 8px 7px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-pop); transform: translateX(-50%); }
+.pick-bar[hidden] { display: none; }
+.pick-bar__count { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: 700; }
+.pick-bar .icon-btn { flex: none; min-width: 42px; min-height: 42px; background: var(--accent-soft); color: var(--accent-text); font-size: 1rem; }
 .payday-step--sum { grid-template-columns: minmax(0, 1fr) auto !important; min-height: 34px !important; cursor: default !important; }
 .payday-step--bank { padding-left: 14px; }
 .payday-setup { align-self: flex-start; margin: -2px 0 2px -8px; }

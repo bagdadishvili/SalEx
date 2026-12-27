@@ -1,51 +1,13 @@
 // views/dash/flow.js — money-flow helpers on the dashboard (v20, each can be switched off):
-// 📅 upcoming debits, 🏦 bank-balance check (the payday card is in payday.js).
+// 🏦 bank-balance check (payday card: payday.js; the upcoming debits are part of dueCard, blocks.js).
 
-import { getState, updateState, todayISO, budgetMonthKey } from '../../state.js';
+import { getState, updateState } from '../../state.js';
 import { formatMoney } from '../../calc.js';
-import { calendarItems, bankCheck } from '../../insights.js';
+import { bankCheck } from '../../insights.js';
 import { el } from '../../ui.js';
 import { tx, personTag, personIcon } from '../../texts.js';
 import { banksOf } from '../../banks.js';
-import { expanded, inlineNumberField, cardHead } from './shared.js';
-import { entryRow } from '../transactions.js';
-
-/** 📅 The next debits by date; warns when a personal-account bill is near but not moved yet. */
-export function calendarCard(ctx) {
-  const { month, key, categories, rerender } = ctx;
-  const today = todayISO();
-  if (key < budgetMonthKey() && !month.transactions.some(t => !t.paid)) return [];
-  const items = calendarItems(month, categories, today, 10);
-  const card = el('div', { class: 'card stat-card stat-card--wide calendar-card' });
-  card.appendChild(el('div', { class: 'stat-card__label', ...tx('card.calendar') }));
-  const warn = items.filter(x => x.warn || x.overdue).length;
-  card.appendChild(el('div', { class: 'stat-card__value tabular-nums' + (warn ? ' text-danger' : ''), text: items.length ? `${items.length}` : '✓' }));
-  if (!items.length) {
-    card.appendChild(el('div', { class: 'stat-card__sub', text: 'მომდევნო 10 დღეში ჩამოსაჭრელი არაფერია.' }));
-    return card;
-  }
-  const late = items.filter(x => x.daysTo < 0).length;
-  const notMoved = items.filter(x => x.warn).length;
-  if (late || notMoved) card.appendChild(el('div', { class: 'fact-line text-danger' }, [
-    late ? el('span', { text: `ვადაგასული: ${late}` }) : null,
-    notMoved ? el('span', { text: `⚠️ ჯერ არ არის გადატანილი: ${notMoved}` }) : null
-  ]));
-  const open = expanded.has('calendar');
-  const list = el('div', { class: 'card-list' });
-  const dayLabel = (d) => (d < 0 ? null : d === 0 ? 'დღეს' : d === 1 ? 'ხვალ' : `${d} დღეში`);
-  (open ? items : items.slice(0, 4)).forEach(x => {
-    list.appendChild(entryRow(x.t, month, key, categories, rerender, {
-      amountSub: dayLabel(x.daysTo), cls: 'cal-row--interactive' + (x.warn ? ' row--warn' : '')
-    }));
-  });
-  card.appendChild(list);
-  if (items.length > 4) {
-    const btn = el('button', { type: 'button', class: 'card-expand', 'aria-expanded': String(open), text: open ? '▲ ნაკლები' : `▼ კიდევ ${items.length - 4}` });
-    btn.addEventListener('click', (e) => { e.stopPropagation(); if (open) expanded.delete('calendar'); else expanded.add('calendar'); rerender(); });
-    card.appendChild(btn);
-  }
-  return card;
-}
+import { inlineNumberField, cardHead } from './shared.js';
 
 /** 🏦 Type the real balance of an account — see what stays after everything still to pay. */
 export function bankCard(ctx) {

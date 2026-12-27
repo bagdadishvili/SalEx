@@ -16,7 +16,7 @@ import { forecastTemplate } from '../insights.js';
 import { reorderWithin } from '../order.js';
 import { makeSortable } from '../sortable.js';
 import { bankLabel } from '../banks.js';
-import { bankField } from './dash/payday.js';
+import { bankField, openBanksDialog } from './dash/payday.js';
 import { renderFab, listRow, TEMPLATE_GROUPS, groupOfTemplate, categoryOptions, PAYER_LABELS } from '../components.js';
 
 const TYPE_LABELS = { fixed: 'ფიქსირებული', variable: 'ცვლადი', envelope: '🛒 ყოველდღიური ბიუჯეტი' };
@@ -104,9 +104,12 @@ export function renderTemplates(root) {
   const payerSel = sel('payer', [['all', '👥 ყველა'], ['shared', personTag('shared')], ['giorgi', personTag('giorgi')], ['nino', personTag('nino')]]);
   const statusSel = sel('status', [['active', 'აქტიური'], ['inactive', 'გამორთული'], ['all', 'ყველა']]);
   const sortSel = sel('sort', [['group', '↕ ჯგუფებით'], ['name', '↕ სახელით (ა-ჰ)'], ['amountDesc', '↕ თანხით (დიდიდან)'], ['amountAsc', '↕ თანხით (პატარიდან)'], ['next', '↕ შემდეგი გადახდით']]);
+  const banksBtn = el('button', { type: 'button', class: 'btn btn--secondary btn--sm tpl-banks', text: '🏦 ბანკები — რომელი საიდან იჭრება' });
+  banksBtn.addEventListener('click', () => openBanksDialog({ key: budgetMonthKey(), rerender: () => draw() }));
   // search + "prepare the month" on one line, the four filters as a 2 × 2 block (v26: no sideways scrolling)
   container.appendChild(el('div', { class: 'list-tools' }, [search, nextBtn]));
   container.appendChild(el('div', { class: 'tpl-toolbar' }, [groupSel, payerSel, statusSel, sortSel]));
+  container.appendChild(banksBtn);
 
   const list = el('div', { class: 'list' });
   container.appendChild(list);
@@ -470,7 +473,7 @@ function openTemplateForm(existing, onSaved) {
           amount, currency: currencySelect.value, cycleMonths,
           firstDueDate: resolvedFirstDue, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, oneTime
         });
-        bank.apply(t);
+        bank.apply(t, draft);
         changedFields = ['bank', 'name', 'categoryId', 'type', 'amount', 'currency', 'account', 'toGeorgia', 'firstDueDate'].filter(k => was[k] !== t[k]);
       } else {
         savedId = uid('tpl');
@@ -479,7 +482,7 @@ function openTemplateForm(existing, onSaved) {
           amount, currency: currencySelect.value, cycleMonths,
           firstDueDate: resolvedFirstDue, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, active: true, oneTime
         });
-        bank.apply(draft.templates[draft.templates.length - 1]);
+        bank.apply(draft.templates[draft.templates.length - 1], draft);
       }
       if (addNowBox.checked && !addNowBox.disabled && addTemplateToMonth(draft, savedId, addKey)) addedTo = addKey;
       return draft;

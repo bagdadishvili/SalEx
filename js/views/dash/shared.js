@@ -71,7 +71,7 @@ export function markDone(card, text) {
  * Makes a card expandable: a tap on the card (or "▼ N ხარჯი") shows all its entries under it,
  * the same rows as on the expenses page (tap = edit), plus "+ ახალი ხარჯი აქ".
  */
-export function attachDetails(card, id, ctx, filterFn, preset = null) {
+export function attachDetails(card, id, ctx, filterFn, preset = null, extraFor = () => ({})) {
   const { month, key, rerender } = ctx;
   const txns = sortEntries(month.transactions.filter(filterFn), ctx.state, key);
   const own = sortMode() === 'own';
@@ -93,7 +93,7 @@ export function attachDetails(card, id, ctx, filterFn, preset = null) {
   if (!txns.length) box.appendChild(el('div', { class: 'card__sub', text: 'ამ თვეში ჩანაწერი არ არის.' }));
   if (txns.length > 1) box.appendChild(el('div', { class: 'sort-line' }, [sortSelect(rerender)]));
   // the same own order as on the expenses page, draggable here too (open and paid ones apart)
-  const rows = txns.map(tr => entryRow(tr, month, key, ctx.categories, rerender, { sort: { id: entryKey(tr), scope: `${id}:${own && tr.paid ? 'paid' : 'open'}` } }));
+  const rows = txns.map(tr => entryRow(tr, month, key, ctx.categories, rerender, { ...extraFor(tr), sort: { id: entryKey(tr), scope: `${id}:${own && tr.paid ? 'paid' : 'open'}` } }));
   box.appendChild(makeSortable(el('div', { class: 'card-list' }, rows), (scope, sids) => { saveEntryOrder(key, sids); rerender(); }));
   const actions = el('div', { class: 'btn-row card-details__actions' });
   if (preset) {

@@ -93,11 +93,9 @@ export function paydayCard(ctx) {
     const need = sharedNeeds(month, categories);
     if (need.total > 0.5) card.appendChild(el('div', { class: 'payday-shared' }, [
       el('div', { class: 'payday-group__head' }, [el('span', { text: '👥 საერთოზე უნდა დარჩეს' }), el('span', { class: 'tabular-nums', text: m0(need.total) })]),
-      el('div', { class: 'fact-line tabular-nums' }, [
-        ...need.envelopes.map(x => el('span', { 'data-noedit': '', text: `${x.name} ${m0(x.amount)}` })),
-        need.bills > 0.5 ? el('span', { text: `გადასახადები ${m0(need.bills)}` }) : null,
-        need.georgia > 0.5 ? el('span', { text: `საქართველო ${m0(need.georgia)}` }) : null
-      ])
+      ...[...need.envelopes.map(x => [x.name, x.amount, true]), ['გადასახადები', need.bills], ['საქართველო', need.georgia]].filter(x => x[1] > 0.5)
+        .map(([name, amount, data]) => el('div', { class: 'payday-shared__line' }, [
+          el('span', { ...(data ? { 'data-noedit': '' } : {}), text: name }), el('span', { class: 'tabular-nums', text: m0(amount) })]))
     ]));
 
     // 3. Georgia, 4. savings
@@ -143,7 +141,7 @@ export function openBanksDialog(ctx) {
   const banks = Object.fromEntries(people.map(p => [p, banksOf(s.settings, p).map(b => ({ ...b }))]));
   people.forEach(p => { if (!banks[p].length) banks[p].push(fresh('')); });
   const assign = {}; // template id or entry id → bank id
-  const month = s.months[key];
+  const month = s.months[key] || { transactions: [] };
   const billsOf = (p) => {
     const tpls = s.templates.filter(t => t.active && t.account === p && t.type !== 'envelope' && isTwoStep(t, s.categories));
     const known = new Set(tpls.map(t => t.id));
@@ -198,18 +196,40 @@ const fresh = (name) => ({ id: `bank_${Math.random().toString(36).slice(2, 9)}`,
 
 /** The bank field of the expense and template forms; hidden while there is nothing to choose. */
 export function bankField(accountSelect, record) {
+  const NEW = '__new';
   const select = el('select', { 'aria-label': 'ბანკი' });
-  const field = el('div', { class: 'field' }, [el('label', { text: '🏦 რომელი ბანკიდან იჭრება' }), select]);
+  const name = el('input', { type: 'text', maxlength: '24', list: 'bank-hints', placeholder: 'ბანკის სახელი', 'aria-label': 'ახალი ბანკი', hidden: 'true' });
+  const field = el('div', { class: 'field bank-field' }, [el('label', { text: '🏦 რომელი ბანკიდან იჭრება' }), select, name,
+    el('datalist', { id: 'bank-hints' }, BANK_HINTS.map(n => el('option', { value: n })))]);
+  const showName = () => { name.hidden = select.value !== NEW; if (!name.hidden) name.focus(); };
   const sync = () => {
+    const personal = ['giorgi', 'nino'].includes(accountSelect.value);
     const list = banksOf(getState().settings, accountSelect.value);
     const keep = select.value || (record && record.bank);
-    select.replaceChildren(...list.map(b => el('option', { value: b.id, text: b.name })));
-    if (list.some(b => b.id === keep)) select.value = keep;
-    field.hidden = list.length < 2;
+    select.replaceChildren(...(list.length ? [] : [el('option', { value: '', text: 'არ არის მითითებული' })]),
+      ...list.map(b => el('option', { value: b.id, text: b.name })), el('option', { value: NEW, text: '➕ ახალი ბანკი…' }));
+    select.value = list.some(b => b.id === keep) ? keep : (list[0] ? list[0].id : '');
+    field.hidden = !personal;
+    name.hidden = true;
   };
+  select.addEventListener('change', showName);
   accountSelect.addEventListener('change', sync);
   sync();
-  return { field, apply: (rec) => { if (field.hidden) { if (rec.bank && !banksOf(getState().settings, rec.account).length) delete rec.bank; } else rec.bank = select.value; return rec; } };
+  /** Writes the choice onto the record; a new bank is added to its person first (inside updateState). */
+  const apply = (rec, draft) => {
+    if (field.hidden) { delete rec.bank; return rec; }
+    if (select.value !== NEW) { if (select.value) rec.bank = select.value; else delete rec.bank; return rec; }
+    const text = name.value.trim();
+    if (!text) return rec;
+    const all = JSON.parse(JSON.stringify(draft.settings.banks || {}));
+    const mine = all[rec.account] = banksOf(draft.settings, rec.account).map(b => ({ ...b }));
+    let b = mine.find(x => x.name.toLowerCase() === text.toLowerCase());
+    if (!b) { b = fresh(text); mine.push(b); }
+    draft.settings.banks = all;
+    rec.bank = b.id;
+    return rec;
+  };
+  return { field, apply };
 }
 
 // ---------------- 📤 Georgia ----------------

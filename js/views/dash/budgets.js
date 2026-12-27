@@ -17,13 +17,15 @@ import { sortEntries, sortSelect, sortMode } from '../../sorting.js';
 import { pace } from '../../outlook.js';
 import { guard } from '../../dailyKit.js';
 
-export function envelopesCard({ month, key, rerender }) {
+/** The budgets as a part of "თვის მიმოხილვა" (v30; it used to be a card of its own). */
+export function envelopesPart({ month, key, rerender }) {
   const envs = arrangeEntries(month.transactions.filter(isEnvelope), getState().months, key);
-  if (!envs.length) return [];
-  const card = el('div', { class: 'card stat-card stat-card--wide' });
-  card.appendChild(el('div', { class: 'stat-card__label', ...tx('card.envelopes') }));
+  if (!envs.length) return null;
+  const card = el('div', { class: 'summary-budgets' });
   const leftAll = envs.reduce((acc, t) => acc + txnRemainingEur(t, month.exchangeRate, month.transactions), 0);
-  card.appendChild(el('div', { class: 'stat-card__value tabular-nums', text: `დარჩა ${formatMoney(leftAll, 'EUR', 0)}` }));
+  card.appendChild(el('div', { class: 'summary-line__top' }, [
+    el('span', { class: 'summary-line__label', ...tx('card.envelopes') }), el('span', { class: 'summary-line__value tabular-nums', text: `დარჩა ${formatMoney(leftAll, 'EUR', 0)}` })
+  ]));
   const list = el('div', { class: 'envelope-list' });
   card.appendChild(makeSortable(list, (scope, sids) => { saveEntryOrder(key, sids); rerender(); }));
   envs.forEach(t => {
@@ -65,7 +67,7 @@ export function envelopesCard({ month, key, rerender }) {
       el('div', { class: 'envelope-row__btns' }, [add, doneBtn])
     ]));
   });
-  if (envs.length > 1) {
+  if (envs.length > 1 && envs.some(e => !e.paid)) {
     const moveBtn = el('button', { type: 'button', class: 'btn btn--ghost btn--sm', text: '⇄ ნაშთის გადატანა' });
     moveBtn.addEventListener('click', () => openMoveBudgetDialog(key, envs, month, rerender));
     card.appendChild(el('div', { class: 'btn-row envelope-card__actions' }, [moveBtn]));

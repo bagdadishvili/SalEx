@@ -8,9 +8,11 @@ import {
 } from '../../calc.js';
 import { el, openModal, toast, undoToast, formatDate } from '../../ui.js';
 import { tx, personTag } from '../../texts.js';
-import { georgiaTransfer } from '../../insights.js';
+import { georgiaTransfer, calendarItems } from '../../insights.js';
+import { isOn } from '../../features.js';
+import { entryRow } from '../transactions.js';
 import { openGeorgiaDialog } from './payday.js';
-import { statCard, markDone, attachDetails } from './shared.js';
+import { statCard, markDone, attachDetails, expanded } from './shared.js';
 
 /** Fixed payments only (food/fuel budgets and savings have their own cards). */
 const isBill = (categories) => (tr) => !isEnvelope(tr) && !isExtra(tr) && !isFromSavings(tr) && !isSavingsTxn(tr, categories);
@@ -39,9 +41,22 @@ export function dueCard(ctx) {
   const waiting = perPerson(rem.awaitingDebit);
   if (toMove) card.appendChild(el('div', { class: 'stat-card__sub tabular-nums due-card__step', text: `⇄ პირად ანგარიშზე გადასატანი: ${toMove}` }));
   if (waiting) card.appendChild(el('div', { class: 'stat-card__sub tabular-nums due-card__step', text: `⏳ გადატანილია, ჩამოჭრის მოლოდინში: ${waiting}` }));
-  const next = rem.next.slice(0, 2).map(t => `${t.name} ${formatDate(t.dueDate).slice(0, 5)}`).join(' · ');
-  if (next) card.appendChild(el('div', { class: 'stat-card__sub', text: `შემდეგი: ${next}` }));
-  return attachDetails(card, 'due', ctx, (tr) => bill(tr) && txnRemainingEur(tr, month.exchangeRate) > 0.004);
+  // v30: the "next debits" card lives here: what is late, what is not moved yet, the nearest four
+  const items = calendarItems(month, ctx.categories, todayISO(), 400).filter(x => bill(x.t));
+  const extraOf = new Map(items.map(x => [x.t.id, {
+    amountSub: x.daysTo === 0 ? 'დღეს' : x.daysTo === 1 ? 'ხვალ' : x.daysTo > 1 && x.daysTo <= 10 ? `${x.daysTo} დღეში` : null,
+    cls: 'cal-row--interactive' + (x.warn ? ' row--warn' : '')
+  }]));
+  if (isOn('calendar', ctx.settings) && items.length) {
+    const late = items.filter(x => x.overdue).length, notMoved = items.filter(x => x.warn).length;
+    if (late || notMoved) card.appendChild(el('div', { class: 'fact-line text-danger' }, [
+      late ? el('span', { text: `ვადაგასული: ${late}` }) : null,
+      notMoved ? el('span', { text: `⚠️ ჯერ არ არის გადატანილი: ${notMoved}` }) : null
+    ]));
+    if (!expanded.has('due')) card.appendChild(el('div', { class: 'card-list due-card__next' },
+      items.slice(0, 4).map(x => entryRow(x.t, month, ctx.key, ctx.categories, ctx.rerender, extraOf.get(x.t.id)))));
+  }
+  return attachDetails(card, 'due', ctx, (tr) => bill(tr) && txnRemainingEur(tr, month.exchangeRate) > 0.004, null, (tr) => extraOf.get(tr.id) || {});
 }
 
 export function georgiaCard(ctx) {

@@ -248,7 +248,7 @@ function templatesText(state, A) {
 
 function settingsText(state) {
   const s = { ...state.settings };
-  ['texts', 'aiNotes', '_u', '_uf', 'lastBackupAt', 'categoryOrder', 'templateOrder'].forEach(k => delete s[k]);
+  ['texts', 'aiNotes', '_u', '_uf', 'lastBackupAt', 'categoryOrder', 'templateOrder', 'groupOrder'].forEach(k => delete s[k]);
   return `settings: ${JSON.stringify(s)}\nrenamed texts: ${Object.keys(state.settings.texts || {}).length}`;
 }
 

@@ -196,6 +196,7 @@ export function describeChanges(changes, state, month = null) {
     if (SET[id]) sLines.push(arrow(SET[id][0], SET[id][1](a), SET[id][1](b)));
     else if (id === 'features') FEATURES.forEach(([k, label, , def]) => { const x = (a || {})[k] ?? def, y = (b || {})[k] ?? def; if (x !== y) sLines.push(arrow(label, yes(x), yes(y))); });
     else if (id.startsWith('texts.')) sLines.push(arrow('ტექსტი', str(a), str(b)));
+    else if (id === 'groupOrder') sLines.push('↕ ჯგუფების დალაგება');
     else if (id === 'categoryOrder') sLines.push('↕ კატეგორიების დალაგება');
     else if (id === 'templateOrder') sLines.push('↕ შაბლონების დალაგება');
     else if (id === 'dashboardCardOrder') sLines.push('↕ ბარათების დალაგება');

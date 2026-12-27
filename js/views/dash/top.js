@@ -5,6 +5,7 @@ import { computeMonthOverview, formatMoney } from '../../calc.js';
 import { el, savedToast, toast, formatDate } from '../../ui.js';
 import { tx, personName } from '../../texts.js';
 import { fetchEurGelRate, fetchFreshRateNow, getRatesToken } from '../../rates.js';
+import { envelopesPart } from './budgets.js';
 import { inlineNumberField, progressBar, cardHead } from './shared.js';
 
 const AUTO_RATE_EVERY_MS = 30 * 60 * 1000;
@@ -42,7 +43,8 @@ export async function autoRefreshRate(key, rerender) {
  * Month overview: fixed payments (paid / to pay) and food-fuel budgets (spent / planned) apart,
  * then where the income goes — costs, savings, free money — in total and per person.
  */
-export function summaryCard({ month, categories, settings }) {
+export function summaryCard(ctx) {
+  const { month, categories, settings } = ctx;
   const o = computeMonthOverview(month, categories, settings);
   const card = el('div', { class: 'card stat-card stat-card--wide summary-card' });
   const { head, box } = cardHead(tx('card.summary'), 'ხარჯები = გადასახადები + ყოველდღიური ბიუჯეტი (საერთო ხარჯი იყოფა 50/50). დანაზოგი ხარჯში არ ითვლება.');
@@ -66,7 +68,8 @@ export function summaryCard({ month, categories, settings }) {
     ]);
   };
   card.appendChild(progressLine('summary.bills', o.bills.paid, o.bills.planned, 'გადახდილი'));
-  if (o.budgets.planned > 0.004) card.appendChild(progressLine('summary.budgets', o.budgets.used, o.budgets.planned, 'დახარჯული'));
+  const budgets = envelopesPart(ctx);
+  if (budgets) card.appendChild(budgets);
   if (o.fromSavings > 0.004) card.appendChild(el('div', { class: 'stat-card__sub tabular-nums', text: `💸 დანაზოგიდან დახარჯული: ${formatMoney(o.fromSavings, 'EUR')} (ხელფასის გეგმაში არ შედის)` }));
 
   const m0 = (v) => formatMoney(v, 'EUR', 0);

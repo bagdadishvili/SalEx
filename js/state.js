@@ -381,7 +381,7 @@ function migrate(raw) {
   }
   // the family's own orders (v27, order.js) are lists of ids — anything else is ignored
   const idList = (x) => Array.isArray(x) && x.every(k => typeof k === 'string');
-  ['categoryOrder', 'templateOrder'].forEach(f => { if (f in raw.settings && !idList(raw.settings[f])) delete raw.settings[f]; });
+  ['categoryOrder', 'templateOrder', 'groupOrder'].forEach(f => { if (f in raw.settings && !idList(raw.settings[f])) delete raw.settings[f]; });
   Object.values(raw.months || {}).forEach(m => { if (m && 'order' in m && !idList(m.order)) delete m.order; });
   if (!raw.updatedAt) raw.updatedAt = PRISTINE_UPDATED_AT;
   raw.version = CURRENT_VERSION;

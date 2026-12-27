@@ -14,7 +14,7 @@ import { isOn } from '../features.js';
 import { renderMonthNav, renderFab, listRow, categoryOptions, PAYER_LABELS } from '../components.js';
 import { arrangeEntries, entryKey, reorderWithin } from '../order.js';
 import { makeSortable } from '../sortable.js';
-import { sortEntries, sortSelect, sortMode, setSortMode } from '../sorting.js';
+import { sortEntries, sortSelect, sortMode, setSortMode, groupOf, groupOrder, groupTitle } from '../sorting.js';
 import { bankLabel } from '../banks.js';
 import { bankField } from './dash/payday.js';
 import { guard } from '../dailyKit.js';
@@ -55,9 +55,10 @@ export function renderTransactions(root) {
   clearSearchBtn.addEventListener('click', () => { searchQuery = ''; searchIn.value = ''; clearSearchBtn.hidden = true; draw(); searchIn.focus(); });
   // v26: "prepare the month" lives on the templates page (an unprepared month shows its banner here)
   const groupToggle = el('button', { type: 'button', class: 'filter-btn filter-btn--alone', ...tx('btn.groupByCategory') });
+  const pickBtn = el('button', { type: 'button', class: 'filter-btn filter-btn--alone', 'aria-pressed': 'false', title: 'რამდენიმეს ერთად გადატანა', text: '☑ მონიშვნა' });
   // v29: one sorting choice, the same in the dashboard cards
   const sorter = sortSelect(() => draw());
-  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn])]));
+  container.appendChild(el('div', { class: 'list-tools' }, [el('div', { class: 'txn-search' }, [searchIn, clearSearchBtn]), pickBtn]));
   container.appendChild(el('div', { class: 'list-tools list-tools--sort' }, [sorter, groupToggle]));
 
   // v26: two full-width switches — status, then who pays. Nothing scrolls sideways.
@@ -87,7 +88,64 @@ export function renderTransactions(root) {
   container.appendChild(list);
   const dragHint = el('div', { class: 'drag-hint', text: '↕ დასალაგებლად დააჭირე ხანგრძლივად და გადაათრიე' });
   container.appendChild(dragHint);
-  makeSortable(list, (scope, sids) => { saveEntryOrder(getSelectedMonth(), sids); draw(); });
+  makeSortable(list, (scope, sids) => {
+    if (scope === 'groups') updateState(d => { d.settings.groupOrder = reorderWithin(groupOrder(d.settings), sids); return d; });
+    else saveEntryOrder(getSelectedMonth(), sids);
+    draw();
+  });
+
+  // ---- v30: several rows at once — tick them, then drag any of them or use the arrows ----
+  const picked = new Set();
+  let picking = false;
+  const count = el('span', { class: 'pick-bar__count tabular-nums' });
+  const arrow = (dir, label, text) => {
+    const b = el('button', { type: 'button', class: 'icon-btn', 'aria-label': label, title: label, text });
+    b.addEventListener('click', () => movePicked(dir));
+    return b;
+  };
+  const endPick = el('button', { type: 'button', class: 'btn btn--primary btn--sm', text: 'მზადაა' });
+  endPick.addEventListener('click', () => setPicking(false));
+  const pickBar = el('div', { class: 'pick-bar', hidden: 'true' }, [count, arrow('top', 'სულ ზემოთ', '⤒'), arrow('up', 'ზემოთ', '▲'), arrow('down', 'ქვემოთ', '▼'), arrow('bottom', 'სულ ქვემოთ', '⤓'), endPick]);
+  container.appendChild(pickBar);
+  pickBtn.addEventListener('click', () => setPicking(!picking));
+  function setPicking(on) {
+    picking = on;
+    picked.clear();
+    pickBtn.setAttribute('aria-pressed', String(on));
+    pickBar.hidden = !on;
+    container.classList.toggle('is-picking', on);
+    if (on) toast('შეეხე ხარჯებს და გადაიტანე ისრებით ან გადათრევით');
+    showPicked();
+  }
+  function showPicked() {
+    list.querySelectorAll('.row[data-sid]').forEach(r => r.classList.toggle('is-picked', picked.has(r.dataset.sid)));
+    count.textContent = `☑ ${picked.size}`;
+  }
+  list.addEventListener('click', (e) => {
+    const row = picking && e.target.closest('.row[data-sid]');
+    if (!row) return;
+    e.stopPropagation(); e.preventDefault(); // ticking, not opening or paying
+    if (!picked.delete(row.dataset.sid)) picked.add(row.dataset.sid);
+    showPicked();
+  }, true);
+  function movePicked(dir) {
+    if (!picked.size) return;
+    // inside every group on screen the ticked rows go as one block
+    const rows = [...list.querySelectorAll('.row[data-sid]')];
+    const seq = [...new Set(rows.map(r => r.dataset.sscope))].flatMap(scope => {
+      const sids = rows.filter(r => r.dataset.sscope === scope).map(r => r.dataset.sid);
+      const mine = sids.filter(s => picked.has(s)), rest = sids.filter(s => !picked.has(s));
+      if (!mine.length) return sids;
+      const before = sids.slice(0, sids.indexOf(mine[0])).length;
+      const at = { top: 0, bottom: rest.length, up: Math.max(0, before - 1), down: Math.min(rest.length, before + 1) }[dir];
+      return [...rest.slice(0, at), ...mine, ...rest.slice(at)];
+    });
+    saveEntryOrder(getSelectedMonth(), seq);
+    draw();
+    showPicked();
+    const first = list.querySelector('.row.is-picked');
+    if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
 
   function setStatusFilter(v) { statusFilter = v; drawFilterState(); draw(); }
   function setOwnerFilter(v) { ownerFilter = v; drawFilterState(); draw(); }
@@ -156,6 +214,7 @@ export function renderTransactions(root) {
       ? [`${txns.length} ჩანაწერი`, `გეგმა: ${formatMoney(planned, 'EUR', 0)}`, `გადახდილია: ${formatMoney(paid, 'EUR', 0)}`]
       : []).map(text => el('span', { text })));
 
+    setTimeout(showPicked, 0);
     list.innerHTML = '';
     if (txns.length === 0) {
       const hasFilter = statusFilter !== 'all' || ownerFilter !== 'all' || !!q;
@@ -174,7 +233,22 @@ export function renderTransactions(root) {
       return;
     }
 
-    if (!groupByBucket) {
+    if (!groupByBucket && sortMode() === 'group') {
+      // v30: shared, daily, each person, Georgia — with a heading that can be dragged with its rows
+      groupOrder(state.settings).forEach(g => {
+        const group = txns.filter(tr => groupOf(tr, categories) === g);
+        if (!group.length) return;
+        const sum = group.reduce((acc, tr) => acc + txnPlannedEur(tr, month.exchangeRate), 0);
+        list.appendChild(el('div', { class: 'txn-group-title txn-group-title--drag', 'data-sid': g, 'data-sscope': 'groups' }, [
+          el('span', { text: `⠿ ${groupTitle(g)}` }), el('span', { class: 'tabular-nums', text: `${group.length} · ${formatMoney(sum, 'EUR', 0)}` })
+        ]));
+        group.forEach(tr => {
+          const row = entryRow(tr, month, key, categories, draw, { sort: { id: entryKey(tr), scope: `txn:${g}` } });
+          row.dataset.swith = g;
+          list.appendChild(row);
+        });
+      });
+    } else if (!groupByBucket) {
       txns.forEach(tr => list.appendChild(entryRow(tr, month, key, categories, draw, { sort: { id: entryKey(tr), scope: 'txn' } })));
     } else {
       // One group per category (as in the "კატეგორიები" page), with count and sum.
@@ -200,6 +274,7 @@ export function renderTransactions(root) {
   }
 
   draw();
+  showPicked();
 }
 
 function filterBtn(label, onClick, tkey) {
@@ -213,7 +288,7 @@ function filterBtn(label, onClick, tkey) {
  * month's own order; later months without an own order follow it.
  */
 export function saveEntryOrder(key, sids) {
-  setSortMode('own');
+  if (sortMode() !== 'group') setSortMode('own'); // inside the groups the own order counts as well
   updateState(d => {
     const m = d.months[key];
     const all = arrangeEntries(m.transactions, d.months, key).map(entryKey);
@@ -678,13 +753,13 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
           firstDueDate: dueDateInput.value || `${monthKeyStr}-01`, owner: accountSelect.value, account: accountSelect.value,
           toGeorgia: georgiaBox.checked, active: true, oneTime: false
         });
-        bank.apply(draft.templates[draft.templates.length - 1]);
+        bank.apply(draft.templates[draft.templates.length - 1], draft);
         madeTemplate = true;
         if (isEdit) {
           const m = findMonthByTxnId(draft, existing.id);
           const t = findTxn(draft, existing.id);
           Object.assign(t, { templateId: tplId, name, categoryId: categorySelect.value, currency: currencySelect.value, amountPlanned: amount, dueDate: dueDateInput.value, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, note: noteInput.value });
-          bank.apply(t);
+          bank.apply(t, draft);
           if (paidInput && t.paid) t.amountActual = paidAmount;
           applyMoved(t, draft.categories);
           if (m && !m.preparedAt) m.addedSingly = true;
@@ -701,7 +776,7 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
           name, categoryId: categorySelect.value, currency: currencySelect.value,
           amountPlanned: amount, dueDate: dueDateInput.value, owner: accountSelect.value, account: accountSelect.value, toGeorgia: georgiaBox.checked, note: noteInput.value
         });
-        bank.apply(t);
+        bank.apply(t, draft);
         if (paidInput && t.paid) t.amountActual = paidAmount;
         applyMoved(t, draft.categories);
       } else {
@@ -713,7 +788,7 @@ export function openTransactionForm(existing, monthKeyStr, onSaved, presets = {}
           amountActual: null, paid: false, paidAt: null, rateAtPayment: null,
           dueDate: dueDateInput.value, note: noteInput.value
         });
-        bank.apply(list[list.length - 1]);
+        bank.apply(list[list.length - 1], draft);
         applyMoved(list[list.length - 1], draft.categories);
       }
       return draft;
